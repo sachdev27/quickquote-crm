@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { UNIT_LABELS, computeTotals, fmtNum, inWords, type Line } from "@/lib/quote";
 import { colourOf, drawingOf, dwcSpec, pipeSpec } from "@/lib/pipe-spec";
 import { DwcSection } from "@/components/dwc-section";
-import { fmtAmt, fmtDate, fullAddress, stateOf, validUntil } from "@/lib/quote-doc";
+import { fmtAmt, fmtDate, fullAddress, printDesc, stateOf, validUntil } from "@/lib/quote-doc";
 import { PipeSection } from "@/components/pipe-section";
 import { FittingDrawing } from "@/components/fitting-drawing";
 import type { getQuote } from "@/data/api";
@@ -243,7 +243,9 @@ export function QuoteDocument({
                               )
                             )}
                             <div className="min-w-0">
-                              <p className="font-medium text-[var(--qd-ink)]">{l.description}</p>
+                              <p className="font-medium text-[var(--qd-ink)]">
+                                {printDesc(l.description)}
+                              </p>
                             </div>
                           </div>
                         </Td>

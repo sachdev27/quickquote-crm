@@ -20,7 +20,7 @@ import {
 import { CustomerDialog } from "@/components/customer-dialog";
 import { DocPanel, toolCls } from "@/components/doc-panel";
 import { usePdf } from "@/hooks/use-quote-pdf";
-import { fmtDate, fullAddress } from "@/lib/quote-doc";
+import { fmtDate, fullAddress, isNonIsiDesc } from "@/lib/quote-doc";
 import { STATUS_LABELS, computeTotals, fmtMoney } from "@/lib/quote";
 
 export const Route = createFileRoute("/_authenticated/quotes/$id")({
@@ -140,6 +140,13 @@ function QuoteView() {
             </Button>
           }
         >
+          {lines.some((l) => isNonIsiDesc(l.description)) && (
+            <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              Non-ISI items:{" "}
+              {lines.flatMap((l, i) => (isNonIsiDesc(l.description) ? [i + 1] : [])).join(", ")}{" "}
+              (not printed)
+            </p>
+          )}
           <div
             role="radiogroup"
             aria-label="Stage"

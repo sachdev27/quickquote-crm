@@ -81,3 +81,9 @@ export function fmtDate(s: string): string {
 // Table amounts: always two decimals, Indian grouping, no symbol (the column header says ₹).
 export const fmtAmt = (n: number) =>
   n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+// The "· Non-ISI" tag on a line is for our own records (it also restores the marking on edit); the
+// printed quotation and invoice leave it out.
+const NON_ISI = /\s*·\s*Non-ISI\b/gi;
+export const isNonIsiDesc = (d: string) => d.search(NON_ISI) >= 0;
+export const printDesc = (d: string) => d.replace(NON_ISI, "");

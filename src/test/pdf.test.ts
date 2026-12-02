@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { pageSlices, waChatUrl } from "@/lib/pdf";
+import { printDesc } from "@/lib/quote-doc";
 
 describe("PDF pages", () => {
   it("keeps one page when the sheet fits", () => {
@@ -20,5 +21,14 @@ describe("PDF pages", () => {
   });
   it("builds an Indian WhatsApp chat link", () => {
     expect(waChatUrl("99300 21309", "Hi")).toBe("https://wa.me/919930021309?text=Hi");
+  });
+});
+
+describe("printed line", () => {
+  it("leaves our Non-ISI tag off the sheet but keeps the rest", () => {
+    expect(printDesc("HDPE Pipe 25 mm PN 6 · 1 roll × 500 m · Non-ISI")).toBe(
+      "HDPE Pipe 25 mm PN 6 · 1 roll × 500 m",
+    );
+    expect(printDesc("HDPE Pipe 25 mm")).toBe("HDPE Pipe 25 mm");
   });
 });
