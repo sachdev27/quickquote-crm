@@ -146,8 +146,105 @@ function Dashboard() {
     qc.invalidateQueries({ queryKey: ["quotes"] });
   }
 
+  // search, view and filters: in the page header on desktop, above the content on smaller screens
+  const toolbar = (
+    <div className="flex flex-1 flex-wrap items-center gap-3 lg:ml-4">
+      <div
+        role="radiogroup"
+        aria-label="View"
+        className="inline-flex h-12 shrink-0 rounded-xl border border-border bg-card p-1 lg:h-8 lg:rounded-lg lg:p-0.5"
+      >
+        {(
+          [
+            ["pipeline", "Board", Columns3],
+            ["list", "List", List],
+          ] as const
+        ).map(([v, label, Icon]) => (
+          <button
+            key={v}
+            type="button"
+            role="radio"
+            aria-checked={view === v}
+            onClick={() => setView(v)}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 text-sm font-semibold transition-colors lg:rounded-md lg:px-2.5 lg:text-[13px] ${
+              view === v
+                ? "bg-primary text-primary-foreground"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <Icon className="h-4 w-4" /> {label}
+          </button>
+        ))}
+      </div>
+      <input
+        placeholder="Search quote, customer or brand"
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        className={`${inputSm} min-w-[12rem] flex-1 lg:max-w-xs`}
+      />
+      {view === "pipeline" && brands.length > 1 && (
+        <div className="hidden items-center gap-1 lg:flex" role="radiogroup" aria-label="Brand">
+          {["all", ...brands].map((b) => (
+            <button
+              key={b}
+              type="button"
+              role="radio"
+              aria-checked={brand === b}
+              onClick={() => setBrand(b)}
+              className={`h-8 rounded-lg border px-2.5 text-[13px] font-semibold transition-colors ${
+                brand === b
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-border bg-card text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {b === "all" ? "All brands" : b}
+            </button>
+          ))}
+        </div>
+      )}
+      {view === "list" && (
+        <div className="min-w-0 basis-full lg:basis-auto">
+          <Chips
+            label="Status filter"
+            value={status}
+            onChange={setStatus}
+            options={[
+              { value: "all", label: "All" },
+              ...Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label })),
+            ]}
+          />
+        </div>
+      )}
+      {(due.length > 0 || byBrand.length > 0) && (
+        <div className="lg:ml-auto">
+          <button
+            type="button"
+            onClick={toggleInsights}
+            aria-expanded={insightsOpen}
+            className="inline-flex shrink-0 items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground"
+          >
+            <ChevronDown
+              className={`h-4 w-4 transition-transform ${insightsOpen ? "" : "-rotate-90"}`}
+            />
+            Follow-ups &amp; brand insights
+            {due.length > 0 && (
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
+                {due.length} due
+              </span>
+            )}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+
   return (
-    <PageShell title="Quotes" wide fill>
+    <PageShell
+      title="Quotes"
+      wide
+      fill
+      actions={<div className="hidden flex-1 lg:flex">{toolbar}</div>}
+    >
       <div className="mb-4 grid shrink-0 grid-cols-2 gap-px overflow-hidden rounded-2xl border border-border/70 bg-border/70 lg:mb-6 lg:grid-cols-4">
         <Stat
           label={`Pipeline · ${open.length} open`}
@@ -169,24 +266,6 @@ function Dashboard() {
         />
       </div>
 
-      {(due.length > 0 || byBrand.length > 0) && (
-        <button
-          type="button"
-          onClick={toggleInsights}
-          aria-expanded={insightsOpen}
-          className="mb-3 inline-flex shrink-0 items-center gap-2 self-start text-sm font-medium text-muted-foreground hover:text-foreground"
-        >
-          <ChevronDown
-            className={`h-4 w-4 transition-transform ${insightsOpen ? "" : "-rotate-90"}`}
-          />
-          Follow-ups &amp; brand insights
-          {due.length > 0 && (
-            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
-              {due.length} due
-            </span>
-          )}
-        </button>
-      )}
       {insightsOpen && (due.length > 0 || byBrand.length > 0) && (
         <div className="mb-4 grid shrink-0 grid-cols-1 gap-3 lg:max-h-[30vh] lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:overflow-y-auto">
           <div className="min-w-0 rounded-2xl border border-border bg-card p-4">
@@ -261,74 +340,8 @@ function Dashboard() {
         </div>
       )}
 
-      <div className="mb-3 flex shrink-0 flex-wrap items-center gap-3 lg:mb-4">
-        <div
-          role="radiogroup"
-          aria-label="View"
-          className="inline-flex h-12 shrink-0 rounded-xl border border-border bg-card p-1 lg:h-8 lg:rounded-lg lg:p-0.5"
-        >
-          {(
-            [
-              ["pipeline", "Board", Columns3],
-              ["list", "List", List],
-            ] as const
-          ).map(([v, label, Icon]) => (
-            <button
-              key={v}
-              type="button"
-              role="radio"
-              aria-checked={view === v}
-              onClick={() => setView(v)}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 text-sm font-semibold transition-colors lg:rounded-md lg:px-2.5 lg:text-[13px] ${
-                view === v
-                  ? "bg-primary text-primary-foreground"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <Icon className="h-4 w-4" /> {label}
-            </button>
-          ))}
-        </div>
-        <input
-          placeholder="Search quote, customer or brand"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          className={`${inputSm} min-w-[12rem] flex-1 lg:max-w-xs`}
-        />
-        {view === "pipeline" && brands.length > 1 && (
-          <div className="hidden items-center gap-1 lg:flex" role="radiogroup" aria-label="Brand">
-            {["all", ...brands].map((b) => (
-              <button
-                key={b}
-                type="button"
-                role="radio"
-                aria-checked={brand === b}
-                onClick={() => setBrand(b)}
-                className={`h-8 rounded-lg border px-2.5 text-[13px] font-semibold transition-colors ${
-                  brand === b
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : "border-border bg-card text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                {b === "all" ? "All brands" : b}
-              </button>
-            ))}
-          </div>
-        )}
-        {view === "list" && (
-          <div className="min-w-0 basis-full lg:ml-auto lg:basis-auto">
-            <Chips
-              label="Status filter"
-              value={status}
-              onChange={setStatus}
-              options={[
-                { value: "all", label: "All" },
-                ...Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label })),
-              ]}
-            />
-          </div>
-        )}
-      </div>
+      <div className="mb-3 lg:hidden">{toolbar}</div>
+
       {quotes.isLoading && (
         <div className="space-y-3">
           {[0, 1, 2].map((i) => (
@@ -479,21 +492,21 @@ function DesktopQuotes({ rows }: { rows: QRow[] }) {
           </tbody>
         </table>
       </div>
-      <div className="flex min-h-0 flex-col gap-3">
+      <div className="relative min-h-0 overflow-hidden rounded-2xl border border-border/70 bg-card">
+        <div className="h-full overflow-y-auto">
+          {preview.data ? (
+            <QuoteDocument data={preview.data} />
+          ) : (
+            <div className="h-96 animate-pulse bg-secondary" />
+          )}
+        </div>
         {current && (
-          <Button asChild variant="outline" className="h-10 self-end rounded-lg">
+          <Button asChild className="absolute bottom-4 right-4 h-11 rounded-xl shadow-lg">
             <Link to="/quotes/$id" params={{ id: current }}>
               <ExternalLink className="mr-2 h-4 w-4" /> Open quote
             </Link>
           </Button>
         )}
-        <div className="min-h-0 flex-1 overflow-y-auto rounded-2xl">
-          {preview.data ? (
-            <QuoteDocument data={preview.data} />
-          ) : (
-            <div className="h-96 animate-pulse rounded-2xl bg-secondary" />
-          )}
-        </div>
       </div>
     </div>
   );
