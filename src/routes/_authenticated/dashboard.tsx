@@ -315,21 +315,20 @@ function Dashboard() {
             ))}
           </div>
         )}
+        {view === "list" && (
+          <div className="min-w-0 basis-full lg:ml-auto lg:basis-auto">
+            <Chips
+              label="Status filter"
+              value={status}
+              onChange={setStatus}
+              options={[
+                { value: "all", label: "All" },
+                ...Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label })),
+              ]}
+            />
+          </div>
+        )}
       </div>
-      {view === "list" && (
-        <div className="mb-4 shrink-0">
-          <Chips
-            label="Status filter"
-            value={status}
-            onChange={setStatus}
-            options={[
-              { value: "all", label: "All" },
-              ...Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label })),
-            ]}
-          />
-        </div>
-      )}
-
       {quotes.isLoading && (
         <div className="space-y-3">
           {[0, 1, 2].map((i) => (

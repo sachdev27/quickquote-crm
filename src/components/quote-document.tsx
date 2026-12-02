@@ -168,7 +168,7 @@ export function QuoteDocument({
                 </header>
 
                 {/* 2. Parties and quotation particulars */}
-                <section className="mt-[3mm] grid grid-cols-[1fr_74mm] border border-[var(--qd-line)]">
+                <section className="mt-[5mm] grid grid-cols-[1fr_74mm] border border-[var(--qd-line)]">
                   <div className="p-[3mm]">
                     <Label>Bill to</Label>
                     <p className="mt-[1mm] text-[10pt] font-semibold text-[var(--qd-ink)]">
@@ -212,7 +212,7 @@ export function QuoteDocument({
                 </section>
 
                 {/* 3. Line items */}
-                <table className="mt-[3mm] w-full border-collapse text-[8.5pt]">
+                <table className="mt-[5mm] w-full border-collapse text-[8.5pt]">
                   <thead>
                     <tr className="bg-[var(--qd-accent)] text-left text-[7pt] uppercase tracking-wide text-white">
                       <Th className="w-[7mm] text-center">Sr.</Th>
@@ -272,7 +272,7 @@ export function QuoteDocument({
                 </table>
 
                 {/* 4. Tax summary and totals */}
-                <section className="mt-[3mm] grid break-inside-avoid grid-cols-[1fr_64mm] gap-[6mm]">
+                <section className="mt-[7mm] grid break-inside-avoid grid-cols-[1fr_64mm] gap-[6mm]">
                   <div>
                     <Label>Tax summary (HSN/SAC-wise)</Label>
                     <table className="mt-[1.5mm] w-full border-collapse text-[7.5pt]">
@@ -324,7 +324,7 @@ export function QuoteDocument({
                         ))}
                       </tbody>
                     </table>
-                    <div className="mt-[3mm]">
+                    <div className="mt-[5mm]">
                       <Label>Amount in words</Label>
                       <p className="mt-[0.5mm] text-[8.5pt] font-medium text-[var(--qd-ink)]">
                         Indian Rupees {inWords(t.total).replace(/ Rupees Only$/, "")} Only
@@ -368,7 +368,7 @@ export function QuoteDocument({
                 </section>
 
                 {/* 5. Terms, customer acceptance and signature */}
-                <section className="mt-[3mm] grid break-inside-avoid grid-cols-[1fr_44mm_50mm] gap-[6mm] border-t border-[var(--qd-line)] pt-[3mm] text-[8pt]">
+                <section className="mt-[7mm] grid break-inside-avoid grid-cols-[1fr_44mm_50mm] gap-[6mm] border-t border-[var(--qd-line)] pt-[5mm] text-[8pt]">
                   <div>
                     {(termList.length > 0 || q.notes) && (
                       <>
@@ -412,7 +412,7 @@ export function QuoteDocument({
                 </section>
 
                 {/* 7. Notes on the document */}
-                <footer className="mt-[3mm] break-inside-avoid border-t border-[var(--qd-line)] pt-[2mm] text-[7pt] leading-snug text-[var(--qd-muted)]">
+                <footer className="mt-[6mm] break-inside-avoid border-t border-[var(--qd-line)] pt-[3mm] text-[7pt] leading-snug text-[var(--qd-muted)]">
                   <p className="flex justify-between gap-[4mm]">
                     <span>
                       Rates per unit, excluding GST.

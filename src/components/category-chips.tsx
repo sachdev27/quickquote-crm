@@ -24,6 +24,7 @@ export function CategoryChips<E extends string = never>({
         <Chips
           label="Group"
           compact
+          tone="dark"
           value={parent}
           onChange={(p) => {
             const first = cats.find((c) => parentOf(c) === p);
@@ -34,6 +35,7 @@ export function CategoryChips<E extends string = never>({
       )}
       <Chips<string>
         label="Category"
+        tone="soft"
         value={value}
         onChange={onChange}
         options={[...shown.map((c) => ({ value: c, label: CATEGORY_LABELS[c]! })), ...extra]}

@@ -1389,6 +1389,15 @@ export const createInvoiceFromQuote = createServerFn({ method: "POST" })
             buyer_address: cust ? fullAddress(cust) : null,
             buyer_phone: cust?.phone ?? null,
             buyer_gstin: cust?.gstin ?? null,
+            buyer_more: cust
+              ? JSON.stringify({
+                  contact_person: cust.contact_person,
+                  email: cust.email,
+                  state: cust.state,
+                  pan: cust.pan,
+                  ship_to: cust.ship_to,
+                })
+              : null,
             created_by: context.user,
           }),
           ...items.map((it) =>

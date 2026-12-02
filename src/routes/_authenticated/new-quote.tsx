@@ -1,10 +1,11 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { NumberInput } from "@/components/number-input";
 import { CategoryChips } from "@/components/category-chips";
 import { QuoteTerms } from "@/components/quote-terms";
 import { fixedPrice, groupIdFor, isPieceGroup, priceMethodOf } from "@/lib/pricing";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, Copy, MessageCircle, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Search, ChevronDown, Copy, MessageCircle, Pencil, Plus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { PageShell } from "@/components/bottom-nav";
 import { Card, Chips, Field, Stepper, inputCls } from "@/components/qq";
@@ -32,6 +33,7 @@ import {
   LAST_PRESET,
   matchesSearch,
   newPipe,
+  isHdpeLike,
   normalizePn,
   quoteTitle,
   shortName,
@@ -86,6 +88,7 @@ type Draft = Line & {
   nonIsi: boolean;
   rollLen?: number;
   fromSaved?: boolean;
+  weightEdited?: boolean; // typed on this quote: wins over the catalog / IS 4984 weight
 };
 type RateForm = {
   raw: string;
@@ -272,19 +275,30 @@ function NewQuote() {
     const r = rateRow(groupPreset[l.rateGroupId] ?? presetId, l.rateGroupId);
     return !!r && withBrandRaw(r, brandRawFor(l.rateGroupId, bid)).raw_kg_non_isi != null;
   };
+  // does this catalog product have its own non-ISI price for this brand?
+  const hasNonIsiProduct = (p: Product, bid: string) =>
+    priceMethodOf(p.rate_group_id) !== "fixed" &&
+    hasNonIsiRate({
+      productId: p.id,
+      brandId: bid,
+      rateGroupId: p.rate_group_id,
+      category: p.category as Category,
+      description: "",
+    } as unknown as Line);
   // saved lines may no longer have a rate group, so the flag alone labels them
   const isNonIsiLine = (l: Draft) => l.nonIsi && (!l.rateGroupId || hasNonIsiRate(l));
   // In-house weights (the products' own) are the default; "IS 4984" prices catalog pipes on the standard's weights.
   const lineWeightKg = (l: Draft) => {
-    if (weightBasis !== "is" || !l.productId) return l.weightKg;
+    if (l.weightEdited || weightBasis !== "is" || !l.productId) return l.weightKg;
     const p = prods.data?.find((x) => x.id === l.productId);
-    const sdr = p?.category === "pipe" && p.size_mm ? sdrFor(p.grade ?? "", pnNumber(p.pn)) : null;
+    const sdr =
+      p && isHdpeLike(p.category) && p.size_mm ? sdrFor(p.grade ?? "", pnNumber(p.pn)) : null;
     return p?.size_mm && sdr ? pipeKgPerM(p.size_mm, sdr) : l.weightKg;
   };
   // pipes first, then sprinkler, then fittings (stable within each)
   // Catalog pipes and sprinklers print their brand in front of the name.
   const isBranded = (l: Line) =>
-    !!l.productId && (l.category === "pipe" || l.category === "sprinkler");
+    !!l.productId && (isHdpeLike(l.category) || l.category === "sprinkler");
   const stripBrand = (d: string) => {
     for (const b of brands.data ?? [])
       if (d.toLowerCase().startsWith(`${b.name.toLowerCase()} `)) return d.slice(b.name.length + 1);
@@ -357,7 +371,7 @@ function NewQuote() {
       .filter(Boolean);
     return lens.find((x) => l.qty >= x && l.qty % x === 0) ?? lens[0] ?? 0;
   };
-  const isRollPipe = (l: Line) => l.category === "pipe" && l.unit === "m";
+  const isRollPipe = (l: Line) => isHdpeLike(l.category) && l.unit === "m";
   // Keeps "· N rolls × L m" in the description in step with qty and roll length.
   const normRoll = (l: Draft, len = rollLenOf(l)): Draft =>
     isRollPipe(l) ? { ...l, rollLen: len, description: withRolls(l.description, l.qty, len) } : l;
@@ -407,6 +421,7 @@ function NewQuote() {
           rollLen: _rl,
           fromSaved: _fs,
           nonIsi: _ni,
+          weightEdited: _we,
           ...l
         }) => ({
           ...l,
@@ -505,7 +520,7 @@ function NewQuote() {
     <Button
       onClick={() => save()}
       disabled={saving || !lines.length}
-      className="h-12 rounded-xl px-6 text-base font-semibold"
+      className="act-save h-12 rounded-xl px-6 text-base font-semibold"
     >
       {saving ? "Saving…" : editId ? "Save changes" : "Save quote"}
       <kbd className="ml-2 hidden rounded bg-primary-foreground/20 px-1.5 py-0.5 font-sans text-[11px] font-medium lg:inline">
@@ -518,7 +533,7 @@ function NewQuote() {
       variant="outline"
       onClick={() => save(true)}
       disabled={saving || !lines.length}
-      className="h-12 rounded-xl px-4 font-semibold"
+      className="act-share h-12 rounded-xl px-4 font-semibold"
       title="Save and send on WhatsApp"
     >
       <MessageCircle className="h-5 w-5 lg:mr-1" />
@@ -551,9 +566,9 @@ function NewQuote() {
       quickRef.current?.focus();
     }
   };
-  const addLine = (l: Line, quiet = false, focus = false) => {
+  const addLine = (l: Line, quiet = false, focus = false, ni = nonIsi) => {
     const key = crypto.randomUUID();
-    setLines((x) => [...x, normRoll({ ...l, key, rateEdited: false, nonIsi })]);
+    setLines((x) => [...x, normRoll({ ...l, key, rateEdited: false, nonIsi: ni })]);
     if (focus) setFocusKey(key);
     if (!quiet) toast.success("Added", { duration: 1000 });
   };
@@ -583,7 +598,7 @@ function NewQuote() {
         categoryDefaults(cat ?? "fitting").grades[0] ?? null,
       ),
       name: "",
-      unit: cat === "pipe" ? "m" : "pc",
+      unit: isHdpeLike(cat ?? "fitting") ? "m" : "pc",
       weight: "",
       gst_rate: categoryDefaults(cat ?? "fitting").gst,
       active: 1,
@@ -593,13 +608,13 @@ function NewQuote() {
   // Desktop catalog click: add the product, or bump its qty by one roll / step if it's already on the quote.
   // Price of a catalog product on a new line. Fixed-price items (base ₹ + preset margin) become a priced
   // line without a rate group, so later rate edits never touch them; the rest are weight × ₹/kg.
-  const catalogPrice = (p: Product, lb: string) => {
+  const catalogPrice = (p: Product, lb: string, ni = nonIsi) => {
     if (priceMethodOf(p.rate_group_id) === "fixed" && p.base_price != null) {
       const r = rateRow(groupPreset[p.rate_group_id] ?? presetId, p.rate_group_id);
       const price = r ? fixedPrice(r, p.base_price) : p.base_price;
       return { rateGroupId: null, rateKg: 0, unitPrice: price };
     }
-    const rk = rateOf(p.rate_group_id, p.weight_kg, lb);
+    const rk = rateOf(p.rate_group_id, p.weight_kg, lb, ni);
     return { rateGroupId: p.rate_group_id, rateKg: rk, unitPrice: p.weight_kg * rk };
   };
   const addFromCatalog = (p: Product, bid?: string) => {
@@ -659,6 +674,14 @@ function NewQuote() {
   );
   const rollCell =
     "h-7 rounded-md border border-input bg-background px-1.5 text-right text-xs tabular-nums outline-none focus:border-primary focus:ring-1 focus:ring-primary/20";
+  const weightIn = (l: Draft, cls = inputCls) => (
+    <NumberInput
+      aria-label={`Weight, kg per ${UNIT_LABELS[l.unit]}`}
+      value={+l.weightKg.toFixed(3)}
+      onValue={(v) => patch(l.key, { weightKg: v, weightEdited: true, fromSaved: false })}
+      className={cls}
+    />
+  );
   const priceIn = (l: Draft, cls = inputCls) =>
     l.weightKg > 0 ? (
       <input
@@ -693,6 +716,7 @@ function NewQuote() {
   const quickRef = useRef<HTMLInputElement>(null);
   const [quick, setQuick] = useState("");
   const [qi, setQi] = useState(0);
+  const [qni, setQni] = useState<boolean | null>(null); // price picked with ← →; null = the Marking default
   const suggestions = useMemo(() => {
     const toks = quick.toLowerCase().split(/\s+/).filter(Boolean);
     if (!toks.length) return [];
@@ -717,7 +741,7 @@ function NewQuote() {
     const out = (prods.data ?? []).filter((p) => {
       if (p.category === "sprinkler" && brand && p.brand_id && p.brand_id !== brand.id)
         return false;
-      if (p.category === "pipe") {
+      if (isHdpeLike(p.category)) {
         if (nums[0] && !String(p.size_mm ?? "").startsWith(nums[0])) return false;
         if (nums[1] && !String(pnNumber(p.pn)).startsWith(nums[1])) return false;
         if (grade && !(p.grade ?? "").toLowerCase().startsWith(grade)) return false;
@@ -749,16 +773,17 @@ function NewQuote() {
       .map((p) => ({ p, bid: p.brand_id || brand?.id || brandId, qty: qty(p) }));
   }, [quick, prods.data, brands.data, brandId]);
 
-  function quickAdd(i = qi) {
+  function quickAdd(i = qi, ni = qni ?? nonIsi) {
     const s = suggestions[i];
     if (!s) return void toast.error("No matching product. Try: tarko 63 6 pe63 roll x2");
-    addFromCatalogQty(s.p, s.qty, s.bid);
+    addFromCatalogQty(s.p, s.qty, s.bid, undefined, ni);
     setQuick("");
     setQi(0);
+    setQni(null);
   }
   const suggestLabel = (p: Product) =>
-    p.category === "pipe"
-      ? `${p.size_mm} mm${p.inch ? ` (${p.inch})` : ""} · PN ${pnNumber(p.pn) || p.pn} · ${p.grade} · ${p.roll === "cut" ? "Cut roll" : "Roll"}`
+    isHdpeLike(p.category)
+      ? `${p.category === "pipe" ? "" : `${CATEGORY_LABELS[p.category]} · `}${p.size_mm} mm${p.inch ? ` (${p.inch})` : ""} · PN ${pnNumber(p.pn) || p.pn} · ${p.grade} · ${p.roll === "cut" ? "Cut roll" : "Roll"}`
       : p.category === "sprinkler"
         ? quoteTitle(p)
         : `${p.name}${p.grade ? ` · ${p.grade}` : ""}`;
@@ -767,11 +792,12 @@ function NewQuote() {
     qty: number,
     bid?: string,
     over?: { description?: string; unitPrice?: number; gstRate?: number },
+    ni = nonIsi,
   ) {
     const lb = p.brand_id || bid || brandId;
     const existing = over
       ? undefined
-      : lines.find((l) => l.productId === p.id && lineBrandId(l) === lb && l.nonIsi === nonIsi);
+      : lines.find((l) => l.productId === p.id && lineBrandId(l) === lb && l.nonIsi === ni);
     if (existing) {
       setFocusKey(existing.key);
       return patch(existing.key, { qty: existing.qty + qty });
@@ -786,11 +812,12 @@ function NewQuote() {
         unit: p.unit as Unit,
         qty,
         weightKg: p.weight_kg,
-        ...catalogPrice(p, lb),
+        ...catalogPrice(p, lb, ni),
         gstRate: over?.gstRate ?? p.gst_rate,
       },
       true,
       true,
+      ni,
     );
     if (over?.unitPrice != null) {
       // typed price wins: keep the weight, back out the ₹/kg that gives exactly this price
@@ -952,7 +979,7 @@ function NewQuote() {
   }, [editing.data, editLoaded, customers.data, brands.data, termsQ.data, prods.data]);
 
   const selectCls =
-    "h-11 w-full rounded-xl border border-input bg-card px-3 text-sm font-medium outline-none focus:border-primary focus:ring-2 focus:ring-primary/20";
+    "h-10 w-full rounded-lg border border-transparent bg-secondary/60 px-2 text-sm font-medium outline-none transition hover:border-border focus:border-primary focus:ring-2 focus:ring-primary/20";
   const ratesSummary = shownGroups
     .filter((g) => formRate(rates[g.id], nonIsi) > 0)
     .map((g) => `${g.name.replace("HDPE ", "")} ${fmtMoney(formRate(rates[g.id], nonIsi))}`)
@@ -980,8 +1007,9 @@ function NewQuote() {
     >
       <div className="space-y-4">
         {/* command bar: who, which brand, which price basis — one row on desktop */}
-        <div className="grid gap-3 rounded-2xl border border-border/70 bg-card p-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,2.2fr)_repeat(5,minmax(0,1fr))]">
-          <div className="sm:col-span-2 lg:col-span-1" ref={custBoxRef}>
+        <div className="grid grid-cols-2 items-end gap-x-3 gap-y-3 rounded-2xl border border-border/70 bg-card p-4 lg:grid-cols-[minmax(0,2.2fr)_repeat(5,minmax(0,1fr))] lg:px-6 lg:py-5">
+          <div className="col-span-2 lg:col-span-1 lg:pr-4" ref={custBoxRef}>
+            <p className="mb-1.5 font-display text-sm font-semibold text-foreground">Customer</p>
             <div className="relative">
               <input
                 ref={custRef}
@@ -1019,7 +1047,7 @@ function NewQuote() {
                     setCustOpen(false);
                   }
                 }}
-                className={`${inputCls} h-11 pr-16`}
+                className={`${inputCls} h-12 pr-16 font-semibold lg:h-11 lg:text-base`}
               />
               <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
                 {custText && (
@@ -1153,163 +1181,179 @@ function NewQuote() {
                 </ul>
               )}
             </div>
-
-            {/* Selected Customer Details Banner */}
-            {selectedCustomer ? (
-              <div className="mt-2 rounded-xl border border-primary/20 bg-primary/5 px-3 py-2 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold text-foreground">{selectedCustomer.name}</span>
-                    {selectedCustomer.contact_person && (
-                      <span className="text-muted-foreground">
-                        ({selectedCustomer.contact_person})
-                      </span>
-                    )}
-                    {selectedCustomer.city && (
-                      <span className="rounded bg-background px-1.5 py-0.5 font-medium text-foreground border border-border/60">
-                        {selectedCustomer.city}
-                      </span>
-                    )}
-                    {selectedCustomer.gstin && (
-                      <span className="rounded bg-background px-1.5 py-0.5 font-mono text-muted-foreground border border-border/60">
-                        GST: {selectedCustomer.gstin}
-                      </span>
-                    )}
-                  </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-6 gap-1 px-2 text-[11px] font-medium text-primary hover:bg-primary/10"
-                    onClick={() => {
-                      setEditingCustomer(selectedCustomer);
-                      setCustomerDialogOpen(true);
-                    }}
-                  >
-                    <Pencil className="h-3 w-3" />
-                    <span>Edit details</span>
-                  </Button>
-                </div>
-                {(selectedCustomer.phone ||
-                  selectedCustomer.address ||
-                  selectedCustomer.ship_to) && (
-                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-muted-foreground">
-                    {selectedCustomer.phone && (
-                      <span>
-                        Phone:{" "}
-                        <a
-                          href={`tel:${selectedCustomer.phone}`}
-                          className="font-mono text-foreground hover:underline"
-                        >
-                          {selectedCustomer.phone}
-                        </a>
-                      </span>
-                    )}
-                    {selectedCustomer.address && (
-                      <span className="truncate max-w-[280px]">
-                        Addr: {selectedCustomer.address}
-                      </span>
-                    )}
-                    {selectedCustomer.ship_to && (
-                      <span className="truncate max-w-[280px]">
-                        Ship: {selectedCustomer.ship_to}
-                      </span>
-                    )}
-                  </div>
-                )}
-              </div>
-            ) : custText && !customerId ? (
-              <div className="mt-2 grid grid-cols-2 gap-2">
-                <input
-                  placeholder="Phone (new customer)"
-                  inputMode="tel"
-                  value={nc.phone}
-                  onChange={(e) => setNc({ ...nc, phone: e.target.value })}
-                  className={`${inputCls} h-10`}
-                />
-                <input
-                  placeholder="GSTIN (optional)"
-                  value={nc.gstin}
-                  onChange={(e) => setNc({ ...nc, gstin: e.target.value.toUpperCase() })}
-                  className={`${inputCls} h-10`}
-                />
-              </div>
-            ) : null}
           </div>
-          <select
-            aria-label="Brand"
-            value={brandId}
-            className={selectCls}
-            onChange={(e) => {
-              const id = e.target.value;
-              setBrandId(id);
-              remember(LAST_BRAND, id);
-              // pipes that were on the old quote brand follow it (repriced); pipes deliberately of another
-              // brand, and sprinklers (brand-specific weights), keep theirs
-              setLines((x) =>
-                x.map((l) =>
-                  l.category === "pipe" && l.productId && lineBrandId(l) === brandId
-                    ? { ...l, brandId: id, rateEdited: false, fromSaved: false }
-                    : l,
-                ),
-              );
-              const pid = brands.data?.find((b) => b.id === id)?.default_preset_id;
-              if (pid && pricing.data?.presets.some((p) => p.id === pid)) setPresetId(pid);
-            }}
-          >
-            {brands.data?.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Preset"
-            value={presetId}
-            className={selectCls}
-            onChange={(e) => {
-              setPresetId(e.target.value);
-              remember(LAST_PRESET, e.target.value);
-            }}
-          >
-            {pricing.data?.presets.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} price
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="ISI marking"
-            value={nonIsi ? "non" : "isi"}
-            className={`${selectCls} ${nonIsi ? "border-amber-400 text-amber-800" : ""}`}
-            onChange={(e) => setNonIsi(e.target.value === "non")}
-          >
-            <option value="isi">New items: ISI</option>
-            <option value="non">New items: Non-ISI</option>
-          </select>
-          <select
-            aria-label="Weights"
-            value={weightBasis}
-            className={`${selectCls} ${weightBasis === "is" ? "border-amber-400 text-amber-800" : ""}`}
-            onChange={(e) => setWeightBasis(e.target.value as "inhouse" | "is")}
-            title="Which weights price the pipes: your factory weights or the IS 4984 standard"
-          >
-            <option value="inhouse">In-house weights</option>
-            <option value="is">IS 4984 weights</option>
-          </select>
-          <select
-            aria-label="Profile"
-            value={profileId}
-            className={selectCls}
-            onChange={(e) => setProfileId(e.target.value)}
-          >
-            {pricing.data?.profiles.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-                {p.id === pricing.data!.activeProfileId ? " ●" : ""}
-              </option>
-            ))}
-          </select>
+          <label className="block min-w-0">
+            <span className="mb-1 block text-[11px] font-medium text-muted-foreground">Brand</span>
+            <select
+              aria-label="Brand"
+              value={brandId}
+              className={selectCls}
+              onChange={(e) => {
+                const id = e.target.value;
+                setBrandId(id);
+                remember(LAST_BRAND, id);
+                // pipes that were on the old quote brand follow it (repriced); pipes deliberately of another
+                // brand, and sprinklers (brand-specific weights), keep theirs
+                setLines((x) =>
+                  x.map((l) =>
+                    isHdpeLike(l.category) && l.productId && lineBrandId(l) === brandId
+                      ? { ...l, brandId: id, rateEdited: false, fromSaved: false }
+                      : l,
+                  ),
+                );
+                const pid = brands.data?.find((b) => b.id === id)?.default_preset_id;
+                if (pid && pricing.data?.presets.some((p) => p.id === pid)) setPresetId(pid);
+              }}
+            >
+              {brands.data?.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block min-w-0">
+            <span className="mb-1 block text-[11px] font-medium text-muted-foreground">
+              Price list
+            </span>
+            <select
+              aria-label="Preset"
+              value={presetId}
+              className={selectCls}
+              onChange={(e) => {
+                setPresetId(e.target.value);
+                remember(LAST_PRESET, e.target.value);
+              }}
+            >
+              {pricing.data?.presets.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block min-w-0">
+            <span className="mb-1 block text-[11px] font-medium text-muted-foreground">
+              Marking
+            </span>
+            <select
+              aria-label="ISI marking"
+              value={nonIsi ? "non" : "isi"}
+              className={`${selectCls} ${nonIsi ? "border-amber-400 text-amber-800" : ""}`}
+              onChange={(e) => setNonIsi(e.target.value === "non")}
+            >
+              <option value="isi">ISI marked</option>
+              <option value="non">Non-ISI</option>
+            </select>
+          </label>
+          <label className="block min-w-0">
+            <span className="mb-1 block text-[11px] font-medium text-muted-foreground">
+              Weights
+            </span>
+            <select
+              aria-label="Weights"
+              value={weightBasis}
+              className={`${selectCls} ${weightBasis === "is" ? "border-amber-400 text-amber-800" : ""}`}
+              onChange={(e) => setWeightBasis(e.target.value as "inhouse" | "is")}
+              title="Which weights price the pipes: your factory weights or the IS 4984 standard"
+            >
+              <option value="inhouse">In-house weights</option>
+              <option value="is">IS 4984 weights</option>
+            </select>
+          </label>
+          <label className="block min-w-0">
+            <span className="mb-1 block text-[11px] font-medium text-muted-foreground">
+              Rate card
+            </span>
+            <select
+              aria-label="Profile"
+              value={profileId}
+              className={selectCls}
+              onChange={(e) => setProfileId(e.target.value)}
+            >
+              {pricing.data?.profiles.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                  {p.id === pricing.data!.activeProfileId ? " ●" : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          {/* Selected Customer Details Banner */}
+          {selectedCustomer ? (
+            <div className="col-span-full flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-primary/20 bg-primary/5 px-4 py-2 text-xs">
+              <div className="contents">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold text-foreground">{selectedCustomer.name}</span>
+                  {selectedCustomer.contact_person && (
+                    <span className="text-muted-foreground">
+                      ({selectedCustomer.contact_person})
+                    </span>
+                  )}
+                  {selectedCustomer.city && (
+                    <span className="rounded bg-background px-1.5 py-0.5 font-medium text-foreground border border-border/60">
+                      {selectedCustomer.city}
+                    </span>
+                  )}
+                  {selectedCustomer.gstin && (
+                    <span className="rounded bg-background px-1.5 py-0.5 font-mono text-muted-foreground border border-border/60">
+                      GST: {selectedCustomer.gstin}
+                    </span>
+                  )}
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="order-last ml-auto h-6 gap-1 px-2 text-[11px] font-medium text-primary hover:bg-primary/10"
+                  onClick={() => {
+                    setEditingCustomer(selectedCustomer);
+                    setCustomerDialogOpen(true);
+                  }}
+                >
+                  <Pencil className="h-3 w-3" />
+                  <span>Edit details</span>
+                </Button>
+              </div>
+              {(selectedCustomer.phone || selectedCustomer.address || selectedCustomer.ship_to) && (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5 text-muted-foreground">
+                  {selectedCustomer.phone && (
+                    <span>
+                      Phone:{" "}
+                      <a
+                        href={`tel:${selectedCustomer.phone}`}
+                        className="font-mono text-foreground hover:underline"
+                      >
+                        {selectedCustomer.phone}
+                      </a>
+                    </span>
+                  )}
+                  {selectedCustomer.address && (
+                    <span className="truncate max-w-md">Addr: {selectedCustomer.address}</span>
+                  )}
+                  {selectedCustomer.ship_to && (
+                    <span className="truncate max-w-md">Ship: {selectedCustomer.ship_to}</span>
+                  )}
+                </div>
+              )}
+            </div>
+          ) : custText && !customerId ? (
+            <div className="col-span-full grid grid-cols-2 gap-3">
+              <input
+                placeholder="Phone (new customer)"
+                inputMode="tel"
+                value={nc.phone}
+                onChange={(e) => setNc({ ...nc, phone: e.target.value })}
+                className={`${inputCls} h-10`}
+              />
+              <input
+                placeholder="GSTIN (optional)"
+                value={nc.gstin}
+                onChange={(e) => setNc({ ...nc, gstin: e.target.value.toUpperCase() })}
+                className={`${inputCls} h-10`}
+              />
+            </div>
+          ) : null}
         </div>
 
         <div className="grid gap-4 lg:grid-cols-[20rem_minmax(0,1fr)] lg:items-start">
@@ -1330,7 +1374,7 @@ function NewQuote() {
               inQuote={
                 new Set(
                   lines
-                    .filter((l) => l.category !== "pipe" || lineBrandId(l) === brandId)
+                    .filter((l) => !isHdpeLike(l.category) || lineBrandId(l) === brandId)
                     .map((l) => l.productId ?? ""),
                 )
               }
@@ -1338,9 +1382,20 @@ function NewQuote() {
           </aside>
 
           <div className="space-y-4">
-            <Card title={`Items · ${lines.length}`}>
+            <Card
+              level="main"
+              title={
+                <>
+                  Items
+                  <span className="ml-2 rounded-full bg-foreground px-2 py-0.5 align-middle font-sans text-xs font-semibold text-background">
+                    {lines.length}
+                  </span>
+                </>
+              }
+            >
               <div className="flex gap-2">
                 <div className="relative min-w-0 flex-1">
+                  <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-primary" />
                   <input
                     ref={quickRef}
                     aria-label="Quick add"
@@ -1352,6 +1407,7 @@ function NewQuote() {
                     onChange={(e) => {
                       setQuick(e.target.value);
                       setQi(0);
+                      setQni(null);
                     }}
                     onKeyDown={(e) => {
                       if (e.metaKey || e.ctrlKey) return;
@@ -1361,6 +1417,14 @@ function NewQuote() {
                       } else if (e.key === "ArrowUp") {
                         e.preventDefault();
                         setQi((i) => Math.max(i - 1, 0));
+                      } else if (
+                        (e.key === "ArrowLeft" || e.key === "ArrowRight") &&
+                        e.currentTarget.selectionStart === quick.length // mid-text, arrows move the caret
+                      ) {
+                        const cur = suggestions[qi];
+                        if (!cur || !hasNonIsiProduct(cur.p, cur.bid)) return;
+                        e.preventDefault();
+                        setQni(e.key === "ArrowRight");
                       } else if (e.key === "Enter") {
                         e.preventDefault();
                         quickAdd();
@@ -1368,7 +1432,7 @@ function NewQuote() {
                     }}
                     placeholder="Quick add, e.g. 63 6 pe63 x2"
                     title={`Brand OD PN PE, quantity: tarko 63 6 pe63 x2 · 90 8 300m · sprinkler x10 (${MOD}K)`}
-                    className={`${inputCls} h-11 text-sm`}
+                    className={`${inputCls} h-12 border-2 border-primary/40 bg-card pl-11 font-medium lg:h-12 lg:text-[15px]`}
                   />
                   {suggestions.length > 0 && (
                     <ul
@@ -1377,39 +1441,67 @@ function NewQuote() {
                       className="absolute inset-x-0 top-full z-30 mt-1 max-h-96 overflow-y-auto rounded-xl border border-border bg-popover shadow-lg"
                     >
                       {suggestions.map((s, i) => (
-                        <li key={s.p.id} role="option" aria-selected={i === qi}>
+                        <li
+                          key={s.p.id}
+                          role="option"
+                          aria-selected={i === qi}
+                          ref={
+                            i === qi ? (el) => el?.scrollIntoView({ block: "nearest" }) : undefined
+                          }
+                          onMouseMove={() => i !== qi && setQi(i)} // not mouseenter: scrolling must not steal the keyboard's row
+                          className={`flex items-center gap-2 pr-2 ${i === qi ? "bg-primary/10" : ""}`}
+                        >
                           <button
                             type="button"
-                            onMouseEnter={() => setQi(i)}
                             onMouseDown={(e) => {
                               e.preventDefault();
                               quickAdd(i);
                             }}
-                            className={`flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm ${i === qi ? "bg-primary/10" : ""}`}
+                            className="flex min-w-0 flex-1 items-center justify-between gap-3 py-2 pl-3 text-left text-sm"
                           >
                             <span className="min-w-0 truncate">
                               {s.p.category !== "fitting" && <b>{brandName(s.bid)} </b>}
                               {suggestLabel(s.p)}
                             </span>
                             <span className="shrink-0 tabular-nums text-muted-foreground">
-                              {fmtNum(s.qty)} {UNIT_LABELS[s.p.unit as Unit]} ·{" "}
-                              {s.p.weight_kg > 0 ? (
-                                <b className="text-foreground">
+                              {fmtNum(s.qty)} {UNIT_LABELS[s.p.unit as Unit]}
+                              {!(s.p.weight_kg > 0) && " · type price"}
+                            </span>
+                          </button>
+                          {s.p.weight_kg > 0 &&
+                            (hasNonIsiProduct(s.p, s.bid) ? [false, true] : [null]).map((ni) => (
+                              <button
+                                key={String(ni)}
+                                type="button"
+                                title={ni == null ? "Add" : `Add as ${ni ? "Non-ISI" : "ISI"}`}
+                                aria-pressed={i === qi && (ni ?? nonIsi) === (qni ?? nonIsi)}
+                                onMouseDown={(e) => {
+                                  e.preventDefault();
+                                  quickAdd(i, ni ?? nonIsi);
+                                }}
+                                className={`w-28 shrink-0 rounded-lg border px-2 py-1 text-right tabular-nums transition-colors hover:border-primary ${
+                                  ni ? "border-amber-200 bg-amber-50" : "border-border bg-card"
+                                } aria-pressed:border-primary aria-pressed:ring-2 aria-pressed:ring-primary`}
+                              >
+                                {ni != null && (
+                                  <span className="block text-[10px] font-medium leading-tight text-muted-foreground">
+                                    {ni ? "Non-ISI" : "ISI"}
+                                  </span>
+                                )}
+                                <b className="text-sm leading-tight">
                                   ₹
                                   {fmtNum(
-                                    s.p.weight_kg * rateOf(s.p.rate_group_id, s.p.weight_kg, s.bid),
+                                    s.p.weight_kg *
+                                      rateOf(s.p.rate_group_id, s.p.weight_kg, s.bid, ni ?? nonIsi),
                                   )}
                                   /{UNIT_LABELS[s.p.unit as Unit]}
                                 </b>
-                              ) : (
-                                "type price"
-                              )}
-                            </span>
-                          </button>
+                              </button>
+                            ))}
                         </li>
                       ))}
                       <li className="border-t border-border px-3 py-1.5 text-[11px] text-muted-foreground">
-                        ↑ ↓ to choose · Enter to add · x2 = 2 rolls · 300m = metres
+                        ↑ ↓ product · ← → ISI or Non-ISI · Enter adds · x2 = 2 rolls · 300m = metres
                       </li>
                     </ul>
                   )}
@@ -1509,6 +1601,9 @@ function NewQuote() {
                       >
                         {priceIn(l)}
                       </Field>
+                      {l.weightKg > 0 && (
+                        <Field label={`kg/${UNIT_LABELS[l.unit]}`}>{weightIn(l)}</Field>
+                      )}
                       <Field label="GST">{gstIn(l)}</Field>
                     </div>
                     <div className="mt-2 flex items-baseline justify-between text-sm tabular-nums">
@@ -1533,12 +1628,12 @@ function NewQuote() {
                 ) : (
                   <table className="w-full tabular-nums">
                     <thead>
-                      <tr className="border-b border-border text-left text-xs uppercase tracking-wide text-muted-foreground">
+                      <tr className="border-b border-border text-left text-[11px] uppercase tracking-wider text-muted-foreground/80">
                         <th className="py-2 pr-2 font-semibold">Item</th>
                         <th className="w-24 px-1 text-right font-semibold">Qty</th>
-                        <th className="w-20 px-1 text-right font-semibold">Kg</th>
+                        <th className="w-28 px-1 text-right font-semibold">Weight</th>
                         <th className="w-24 px-1 text-right font-semibold">₹/kg</th>
-                        <th className="w-24 px-1 text-right font-semibold">₹/unit</th>
+                        <th className="w-28 px-1 text-right font-semibold">Price</th>
                         <th className="w-20 px-1 text-right font-semibold">GST</th>
                         <th className="w-28 px-1 text-right font-semibold">Amount</th>
                         <th className="w-8" />
@@ -1553,7 +1648,9 @@ function NewQuote() {
                           className="border-b border-border/60 align-middle"
                         >
                           <td className="py-1.5 pr-2">
-                            <p className="text-sm font-medium leading-tight">{l.description}</p>
+                            <p className="text-[15px] font-semibold leading-snug text-foreground">
+                              {l.description}
+                            </p>
                             <p className="text-xs text-muted-foreground">
                               {[
                                 CATEGORY_LABELS[l.category]!,
@@ -1596,8 +1693,22 @@ function NewQuote() {
                               </span>
                             </div>
                           </td>
-                          <td className="px-1 text-right text-sm">
-                            {l.weightKg > 0 ? fmtNum(lineWeight(l)) : "—"}
+                          <td className="px-1 text-right">
+                            {l.weightKg > 0 ? (
+                              <>
+                                <div className="flex items-center justify-end gap-1">
+                                  {weightIn(l, `${cell} w-16`)}
+                                  <span className="w-9 text-left text-xs text-muted-foreground">
+                                    kg/{UNIT_LABELS[l.unit]}
+                                  </span>
+                                </div>
+                                <p className="mt-0.5 pr-10 text-xs text-muted-foreground">
+                                  {fmtNum(lineWeight(l))} kg
+                                </p>
+                              </>
+                            ) : (
+                              <span className="text-sm text-muted-foreground">—</span>
+                            )}
                           </td>
                           <td className="px-1">
                             {l.weightKg > 0 ? (
@@ -1608,8 +1719,17 @@ function NewQuote() {
                               </span>
                             )}
                           </td>
-                          <td className="px-1 text-right text-sm">
-                            {l.weightKg > 0 ? fmtNum(l.unitPrice) : priceIn(l, cell)}
+                          <td className="px-1">
+                            <div className="flex items-center justify-end gap-1 text-sm">
+                              {l.weightKg > 0 ? (
+                                <span className="font-medium">₹{fmtNum(l.unitPrice)}</span>
+                              ) : (
+                                priceIn(l, cell)
+                              )}
+                              <span className="text-xs text-muted-foreground">
+                                /{UNIT_LABELS[l.unit]}
+                              </span>
+                            </div>
                           </td>
                           <td className="px-1">{gstIn(l, cell)}</td>
                           <td className="px-1 text-right text-sm font-semibold">
@@ -1671,7 +1791,7 @@ function NewQuote() {
                 type="button"
                 variant="outline"
                 onClick={() => setSheet(desktop ? !sheet : true)}
-                className="h-12 w-full rounded-xl border-dashed text-base lg:h-10 lg:text-sm"
+                className="h-12 w-full rounded-xl border-dashed text-base lg:h-9 lg:w-auto lg:border-0 lg:bg-transparent lg:px-0 lg:text-sm lg:text-primary lg:shadow-none"
               >
                 <Plus className="mr-1 h-5 w-5" /> <span className="lg:hidden">Add item</span>
                 <span className="hidden lg:inline">
@@ -1680,7 +1800,7 @@ function NewQuote() {
               </Button>
             </Card>
 
-            <Card>
+            <Card level="quiet">
               <button
                 type="button"
                 onClick={() => setRatesOpen((o) => !o)}
@@ -1688,10 +1808,10 @@ function NewQuote() {
                 aria-expanded={ratesOpen}
               >
                 <span className="min-w-0">
-                  <span className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  <span className="block text-sm font-medium text-muted-foreground">
                     Rates ₹/kg{nonIsi ? " · Non-ISI" : ""}
                   </span>
-                  <span className="block truncate text-sm font-semibold tabular-nums">
+                  <span className="block truncate text-sm tabular-nums text-muted-foreground">
                     {ratesSummary || "—"}
                   </span>
                 </span>
@@ -1898,10 +2018,10 @@ function NewQuote() {
 
             {/* desktop: one compact sticky bar */}
             <div className="hidden lg:sticky lg:bottom-4 lg:block">
-              <Card className="shadow-lg">
+              <Card className="border-0 bg-foreground text-background shadow-2xl lg:px-6 lg:py-4">
                 <div className="flex items-center justify-between gap-6 tabular-nums">
-                  <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-muted-foreground">
-                    <label className="flex items-center gap-2 font-medium text-foreground">
+                  <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-background/60">
+                    <label className="flex items-center gap-2 font-medium text-background">
                       IGST <Switch checked={igst} onCheckedChange={setIgst} />
                     </label>
                     <label className="flex items-center gap-2">
@@ -1911,7 +2031,7 @@ function NewQuote() {
                         value={extra}
                         onChange={(e) => setExtra(e.target.value)}
                         placeholder="0"
-                        className="h-9 w-24 rounded-lg border border-input bg-background px-2 text-right text-sm text-foreground outline-none focus:border-primary"
+                        className="h-9 w-24 rounded-lg border border-white/15 bg-white/10 px-2 text-right text-sm text-background outline-none placeholder:text-background/40 focus:border-accent"
                       />
                     </label>
                     <span>
@@ -1919,22 +2039,29 @@ function NewQuote() {
                       kg
                     </span>
                     <span>
-                      Taxable <b className="text-foreground">{fmtMoney(totals.taxable)}</b>
+                      Taxable <b className="text-background">{fmtMoney(totals.taxable)}</b>
                     </span>
                     {igst ? (
                       <span>
-                        IGST <b className="text-foreground">{fmtMoney(totals.igst)}</b>
+                        IGST <b className="text-background">{fmtMoney(totals.igst)}</b>
                       </span>
                     ) : (
                       <span>
                         CGST + SGST{" "}
-                        <b className="text-foreground">{fmtMoney(totals.cgst + totals.sgst)}</b>
+                        <b className="text-background">{fmtMoney(totals.cgst + totals.sgst)}</b>
                       </span>
                     )}
                     {totals.roundOff !== 0 && <span>Round off {fmtMoney(totals.roundOff)}</span>}
                   </div>
-                  <div className="flex items-center gap-3">
-                    <span className="text-2xl font-bold">{fmtMoney(totals.total)}</span>
+                  <div className="flex items-center gap-3 [&_.act-save]:bg-accent [&_.act-save]:text-accent-foreground [&_.act-save:hover]:bg-accent/90 [&_.act-share]:border-white/20 [&_.act-share]:bg-transparent [&_.act-share]:text-background [&_.act-share:hover]:bg-white/10">
+                    <div className="mr-3 text-right">
+                      <span className="block whitespace-nowrap text-[11px] uppercase tracking-wider text-background/60">
+                        Total incl. GST
+                      </span>
+                      <span className="block whitespace-nowrap font-display text-3xl font-semibold tracking-tight">
+                        {fmtMoney(totals.total)}
+                      </span>
+                    </div>
                     {shareBtn}
                     {saveBtn}
                   </div>
@@ -2061,7 +2188,8 @@ function CatalogPanel({
   const [cat, setCat] = useState<Category>("pipe");
   const [grade, setGrade] = useState("");
   const [roll, setRoll] = useState("complete");
-  const pipes = products.filter((p) => p.category === "pipe");
+  const grid = isHdpeLike(cat);
+  const pipes = grid ? products.filter((p) => p.category === cat) : [];
   const grades = uniq(pipes.map((p) => p.grade ?? ""));
   const g = grades.includes(grade) ? grade : (grades[0] ?? "");
   const rolls = uniq(pipes.filter((p) => p.grade === g).map((p) => p.roll ?? "complete"));
@@ -2078,9 +2206,9 @@ function CatalogPanel({
   const unitPrice = (p: Product) => p.weight_kg * rateOf(p.rate_group_id, p.weight_kg, p.brand_id);
 
   return (
-    <Card title="Catalog · click to add">
+    <Card level="side" title="Catalog">
       <CategoryChips value={cat} onChange={setCat} />
-      {cat === "pipe" ? (
+      {grid && pipes.length > 0 ? (
         <>
           <Chips
             label="Grade"
@@ -2266,7 +2394,9 @@ function AddItemSheet({
   inline?: boolean; // desktop: render inside the items card instead of a sheet
 }) {
   const [cat, setCat] = useState<Category | "custom">("pipe");
-  const pipes = useMemo(() => products.filter((p) => p.category === "pipe"), [products]);
+  const isPipe = isHdpeLike(cat);
+  const family = isPipe ? cat : "pipe";
+  const pipes = useMemo(() => products.filter((p) => p.category === family), [products, family]);
   const [grade, setGrade] = useState("");
   const [roll, setRoll] = useState("");
   const [size, setSize] = useState(0);
@@ -2317,11 +2447,7 @@ function AddItemSheet({
   const customLen = !lens.length || rollLen === 0;
   const len = lens.includes(rollLen) ? rollLen : (lens[0] ?? 0);
 
-  const groupFor = (grade: string) =>
-    groups.find((x) => x.id === grade)?.id ??
-    pipes.find((p) => p.grade === grade)?.rate_group_id ??
-    groups[0]?.id ??
-    "";
+  const groupFor = (grade: string) => groupIdFor(family, grade || null);
   const isKg = (size: string, pnLabel: string) => {
     const sdr = sdrFor(g, pnNumber(pnLabel));
     return sdr && num(size) ? pipeKgPerM(num(size), sdr).toFixed(3) : "";
@@ -2351,6 +2477,7 @@ function AddItemSheet({
     try {
       await saveProduct({
         data: newPipe({
+          category: family,
           grade: g,
           roll: r,
           size,
@@ -2381,7 +2508,7 @@ function AddItemSheet({
         saveProduct({
           data: {
             id: p.id,
-            category: "pipe",
+            category: p.category,
             rate_group_id: p.rate_group_id,
             name: p.name,
             grade: p.grade,
@@ -2410,7 +2537,7 @@ function AddItemSheet({
     .filter((p) => p.category === cat)
     .sort((a, b) => Number(foreign(a)) - Number(foreign(b)));
   const picked = listItems.find((p) => p.id === pickId) ?? listItems[0];
-  const sel = cat === "pipe" ? pipe : cat === "custom" ? undefined : picked;
+  const sel = isPipe ? pipe : cat === "custom" ? undefined : picked;
 
   const unitPriceOf = (p?: Product) =>
     p ? p.weight_kg * rateOf(p.rate_group_id, p.weight_kg, p.brand_id) : 0;
@@ -2420,8 +2547,13 @@ function AddItemSheet({
     : num(cu.weight) > 0
       ? num(cu.weight) * cuRate
       : num(cu.price);
-  const qty =
-    cat === "pipe" ? (customLen ? num(metres) : rolls * len) : cat === "custom" ? num(cu.qty) : pcs;
+  const qty = isPipe
+    ? customLen
+      ? num(metres)
+      : rolls * len
+    : cat === "custom"
+      ? num(cu.qty)
+      : pcs;
   const unit = (sel?.unit ?? cu.unit) as Unit;
 
   async function add() {
@@ -2478,7 +2610,7 @@ function AddItemSheet({
     if (sel.weight_kg <= 0)
       return void toast.error("This product has no weight. Set it under Products.");
     const desc =
-      cat === "pipe" && !customLen
+      isPipe && !customLen
         ? `${quoteTitle(sel)} · ${rolls} roll${rolls > 1 ? "s" : ""} × ${len} m`
         : quoteTitle(sel);
     onAdd({
@@ -2509,7 +2641,7 @@ function AddItemSheet({
           extra={[{ value: "custom", label: "Custom" }]}
         />
 
-        {cat === "pipe" && (
+        {isPipe && (
           <>
             {!pipes.length && (
               <p className="text-sm text-muted-foreground">
@@ -2525,7 +2657,7 @@ function AddItemSheet({
                   options={grades.map((x) => ({
                     value: x,
                     label: x,
-                    sub: `₹${fmtNum(rateOf(x))}/kg`,
+                    sub: `₹${fmtNum(rateOf(groupFor(x)))}/kg`,
                   }))}
                 />
               </Field>

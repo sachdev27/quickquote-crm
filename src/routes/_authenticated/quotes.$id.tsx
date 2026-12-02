@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, FileText, MessageCircle, Pencil, Printer, Trash2 } from "lucide-react";
+import { FileText, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { PageShell } from "@/components/bottom-nav";
 import { Card, StatusPill, inputCls } from "@/components/qq";
@@ -18,6 +18,7 @@ import {
   setQuoteStatus,
 } from "@/data/api";
 import { CustomerDialog } from "@/components/customer-dialog";
+import { DocPanel, toolCls } from "@/components/doc-panel";
 import { usePdf } from "@/hooks/use-quote-pdf";
 import { fmtDate, fullAddress } from "@/lib/quote-doc";
 import { STATUS_LABELS, computeTotals, fmtMoney } from "@/lib/quote";
@@ -108,59 +109,37 @@ function QuoteView() {
     if (q.stage === "draft") void setStatus("sent");
     await pdf.whatsapp(customer?.phone, message);
   }
-  const tool = "h-11 flex-col gap-1 rounded-xl text-xs font-medium lg:h-14";
 
   return (
     <PageShell title={q.quote_no} wide back="/dashboard">
       {/* Desktop: actions, activity and history on the left, the document preview on the right. */}
       <div className="mx-auto grid max-w-md gap-4 md:max-w-5xl lg:max-w-none lg:grid-cols-[22rem_minmax(0,1fr)] lg:grid-rows-[auto_1fr] lg:items-start lg:gap-x-6">
-        <section className="no-print space-y-5 rounded-2xl border border-border bg-card p-5 lg:col-start-1 lg:row-start-1">
-          <div>
-            <div className="flex items-center justify-between gap-3">
-              <p className="truncate text-sm text-muted-foreground">
-                {customer?.name ?? "Walk-in customer"}
-              </p>
-              <StatusPill status={q.stage} label={STATUS_LABELS[q.stage] ?? q.stage} />
-            </div>
-            <p className="mt-1 font-display text-3xl font-semibold tracking-tight tabular-nums">
-              {fmtMoney(t.total)}
-            </p>
-          </div>
-          <div className="space-y-2">
-            <Button
-              className="h-12 w-full rounded-xl text-sm font-semibold"
-              onClick={() => void send()}
-              disabled={pdf.busy}
-            >
-              <MessageCircle className="mr-2 h-4 w-4" />
-              {pdf.busy ? "Preparing PDF…" : "Send PDF on WhatsApp"}
-            </Button>
-            <div className="grid grid-cols-3 gap-2">
-              <Button variant="outline" className={tool} onClick={() => void pdf.download()}>
-                <Download className="h-4 w-4" /> Download
-              </Button>
-              <Button variant="outline" className={tool} onClick={() => pdf.print()}>
-                <Printer className="h-4 w-4" /> Print
-              </Button>
-              <Button asChild variant="outline" className={tool}>
-                <Link
-                  to="/new-quote"
-                  search={{ edit: id }}
-                  onClick={(e) => {
-                    if (
-                      data.invoice &&
-                      !confirm(
-                        `Tax invoice ${data.invoice.invoice_no} was already issued. Editing the quotation will not change it. Continue?`,
-                      )
+        <DocPanel
+          customer={customer?.name ?? "Walk-in customer"}
+          badge={<StatusPill status={q.stage} label={STATUS_LABELS[q.stage] ?? q.stage} />}
+          total={t.total}
+          pdf={pdf}
+          onSend={() => void send()}
+          third={
+            <Button asChild variant="outline" className={toolCls}>
+              <Link
+                to="/new-quote"
+                search={{ edit: id }}
+                onClick={(e) => {
+                  if (
+                    data.invoice &&
+                    !confirm(
+                      `Tax invoice ${data.invoice.invoice_no} was already issued. Editing the quotation will not change it. Continue?`,
                     )
-                      e.preventDefault();
-                  }}
-                >
-                  <Pencil className="h-4 w-4" /> Edit
-                </Link>
-              </Button>
-            </div>
-          </div>
+                  )
+                    e.preventDefault();
+                }}
+              >
+                <Pencil className="h-4 w-4" /> Edit
+              </Link>
+            </Button>
+          }
+        >
           <div
             role="radiogroup"
             aria-label="Stage"
@@ -209,7 +188,7 @@ function QuoteView() {
               <Trash2 className="h-4 w-4" /> Delete
             </button>
           </div>
-        </section>
+        </DocPanel>
         <div ref={sheet} className="min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1">
           <QuoteDocument data={data} />
         </div>

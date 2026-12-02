@@ -1,9 +1,12 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileText, Printer, Trash2 } from "lucide-react";
+import { useRef } from "react";
+import { FileText, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { PageShell } from "@/components/bottom-nav";
 import { Card } from "@/components/qq";
+import { DocPanel, toolCls } from "@/components/doc-panel";
+import { usePdf } from "@/hooks/use-quote-pdf";
 import { Button } from "@/components/ui/button";
 import { QuoteDocument } from "@/components/quote-document";
 import { deleteInvoice, getInvoice } from "@/data/api";
@@ -23,6 +26,8 @@ function InvoicePage() {
     queryKey: ["invoice", id],
     queryFn: () => getInvoice({ data: { id } }),
   });
+  const sheet = useRef<HTMLDivElement>(null);
+  const pdf = usePdf(sheet, data?.invoice.invoice_no ?? "invoice", data);
 
   if (error)
     return (
@@ -58,62 +63,70 @@ function InvoicePage() {
           address: inv.buyer_address,
           phone: inv.buyer_phone,
           gstin: inv.buyer_gstin,
+          // the rest of the buyer block, so the invoice prints the same particulars as the quotation
+          ...(JSON.parse(inv.buyer_more ?? "{}") as Record<string, string | null>),
         }
       : null,
     lines,
   };
 
+  const send = () =>
+    void pdf.whatsapp(
+      inv.buyer_phone,
+      `Tax invoice ${inv.invoice_no} dated ${fmtDate(inv.invoice_date)}, total ${fmtMoney(total)} incl. GST.${brand ? ` ${brand.name}` : ""}`,
+    );
+  async function remove() {
+    if (!confirm(`Delete tax invoice ${inv.invoice_no}? This is recorded in the deletion log.`))
+      return;
+    try {
+      await deleteInvoice({ data: { id } });
+      for (const k of [["invoices"], ["quote", inv.quote_id], ["audit", inv.quote_id]])
+        void qc.invalidateQueries({ queryKey: k });
+      navigate({ to: "/invoices" });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not delete");
+    }
+  }
+
   return (
     <PageShell title={inv.invoice_no} wide back="/invoices">
-      <div className="mx-auto grid max-w-md gap-4 md:max-w-5xl lg:max-w-none lg:grid-cols-[23rem_minmax(0,1fr)] lg:items-start lg:gap-3">
-        <div className="no-print space-y-3 lg:space-y-2">
-          <div className="flex gap-2 lg:gap-1.5">
-            <Button
-              className="h-12 flex-1 rounded-xl text-base font-semibold lg:text-sm"
-              onClick={() => window.print()}
-            >
-              <Printer className="mr-2 h-5 w-5 lg:mr-1 lg:h-4 lg:w-4" /> Print / save PDF
-            </Button>
-            <Button asChild variant="outline" className="h-12 rounded-xl">
+      {/* Same layout as the quotation page: actions on the left, the same sheet on the right. */}
+      <div className="mx-auto grid max-w-md gap-4 md:max-w-5xl lg:max-w-none lg:grid-cols-[22rem_minmax(0,1fr)] lg:grid-rows-[auto_1fr] lg:items-start lg:gap-x-6">
+        <DocPanel
+          customer={inv.buyer_name ?? "Walk-in customer"}
+          badge={
+            <span className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-semibold">
+              Tax invoice
+            </span>
+          }
+          total={total}
+          pdf={pdf}
+          onSend={send}
+          third={
+            <Button asChild variant="outline" className={toolCls}>
               <Link to="/quotes/$id" params={{ id: inv.quote_id }}>
-                <FileText className="h-5 w-5 lg:h-4 lg:w-4" />
-                <span className="hidden lg:inline">Quotation</span>
+                <FileText className="h-4 w-4" /> Quotation
               </Link>
             </Button>
-            <Button
-              variant="outline"
-              className="h-12 rounded-xl text-destructive hover:text-destructive"
-              title="Delete invoice"
-              onClick={async () => {
-                if (
-                  !confirm(
-                    `Delete tax invoice ${inv.invoice_no}? This is recorded in the deletion log.`,
-                  )
-                )
-                  return;
-                try {
-                  await deleteInvoice({ data: { id } });
-                  for (const k of [["invoices"], ["quote", inv.quote_id], ["audit", inv.quote_id]])
-                    void qc.invalidateQueries({ queryKey: k });
-                  navigate({ to: "/invoices" });
-                } catch (e) {
-                  toast.error(e instanceof Error ? e.message : "Could not delete");
-                }
-              }}
+          }
+        >
+          <div className="flex items-center justify-between border-t border-border pt-4 text-sm font-medium">
+            <span className="text-muted-foreground">{fmtDate(inv.invoice_date)}</span>
+            <button
+              type="button"
+              onClick={() => void remove()}
+              className="inline-flex items-center gap-1.5 text-muted-foreground hover:text-destructive"
             >
-              <Trash2 className="h-5 w-5 lg:h-4 lg:w-4" />
-            </Button>
+              <Trash2 className="h-4 w-4" /> Delete
+            </button>
           </div>
+        </DocPanel>
+        <div ref={sheet} className="min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+          <QuoteDocument data={doc} invoice={{ quoteNo }} />
+        </div>
+        <div className="no-print lg:col-start-1 lg:row-start-2">
           <Card title="Invoice">
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
-              <dt className="text-muted-foreground">Number</dt>
-              <dd className="font-semibold">{inv.invoice_no}</dd>
-              <dt className="text-muted-foreground">Date</dt>
-              <dd>{fmtDate(inv.invoice_date)}</dd>
-              <dt className="text-muted-foreground">Customer</dt>
-              <dd>{inv.buyer_name ?? "Walk-in"}</dd>
-              <dt className="text-muted-foreground">Total</dt>
-              <dd className="font-semibold tabular-nums">{fmtMoney(total)}</dd>
               {quoteNo && (
                 <>
                   <dt className="text-muted-foreground">Quotation</dt>
@@ -128,13 +141,9 @@ function InvoicePage() {
               )}
             </dl>
             <p className="text-xs text-muted-foreground">
-              This invoice is a snapshot taken when it was issued. Changing the quotation later does
-              not change it.
+              A snapshot taken when issued. Changing the quotation later does not change it.
             </p>
           </Card>
-        </div>
-        <div className="min-w-0">
-          <QuoteDocument data={doc} invoice={{ quoteNo }} />
         </div>
       </div>
     </PageShell>

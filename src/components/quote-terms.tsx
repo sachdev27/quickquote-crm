@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { Pencil, X } from "lucide-react";
+import { X } from "lucide-react";
 import { Card, inputCls } from "@/components/qq";
 
 type Term = { id: string; text: string };
 
-// Terms for one quotation: tick from the library, reword any ticked one for this quote only, or add new ones.
+// Terms for one quotation: tick from the library, click the words to reword for this quote only, or add new ones.
 export function QuoteTerms({
   library,
   selected,
@@ -25,9 +25,7 @@ export function QuoteTerms({
   children?: React.ReactNode;
 }) {
   const [editing, setEditing] = useState("");
-  const [more, setMore] = useState(false);
   const [draft, setDraft] = useState("");
-  const hidden = library.filter((t) => !selected.has(t.id)).length;
   const toggle = (id: string) => {
     const n = new Set(selected);
     if (!n.delete(id)) n.add(id);
@@ -66,50 +64,48 @@ export function QuoteTerms({
           className={`${inputCls} h-auto py-2 text-sm lg:h-auto`}
         />
       ) : (
-        <span className={`flex-1 text-sm leading-relaxed ${on ? "" : "text-muted-foreground"}`}>
-          {text} {note}
+        <span className="flex flex-1 flex-wrap items-baseline gap-x-2">
+          <button
+            type="button"
+            title="Click to edit for this quote"
+            onClick={() => {
+              if (!on) onTick(); // editing a term means using it
+              setEditing(key);
+            }}
+            className={`cursor-text rounded-md px-1.5 text-left text-sm leading-relaxed hover:bg-secondary ${on ? "" : "text-muted-foreground"}`}
+          >
+            {text}
+          </button>
+          {note}
         </span>
-      )}
-      {on && editing !== key && (
-        <button
-          type="button"
-          aria-label="Edit for this quote"
-          title="Edit for this quote"
-          onClick={() => setEditing(key)}
-          className="rounded-md p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground lg:opacity-0 lg:focus:opacity-100 lg:group-hover:opacity-100"
-        >
-          <Pencil className="h-3.5 w-3.5" />
-        </button>
       )}
     </li>
   );
 
   return (
-    <Card title="Terms & conditions">
+    <Card level="quiet" title="Terms & conditions">
       <ul className="divide-y divide-border/60">
-        {library
-          .filter((t) => more || selected.has(t.id))
-          .map((t) =>
-            row(
-              t.id,
-              selected.has(t.id),
-              edits[t.id] ?? t.text,
-              () => toggle(t.id),
-              (v) => onEdits({ ...edits, [t.id]: v }),
-              edits[t.id] != null && edits[t.id] !== t.text && (
-                <button
-                  type="button"
-                  className="inline-flex items-center gap-0.5 text-xs text-primary"
-                  onClick={() => {
-                    const { [t.id]: _, ...rest } = edits;
-                    onEdits(rest);
-                  }}
-                >
-                  <X className="h-3 w-3" /> undo edit
-                </button>
-              ),
+        {library.map((t) =>
+          row(
+            t.id,
+            selected.has(t.id),
+            edits[t.id] ?? t.text,
+            () => toggle(t.id),
+            (v) => onEdits({ ...edits, [t.id]: v }),
+            edits[t.id] != null && edits[t.id] !== t.text && (
+              <button
+                type="button"
+                className="inline-flex items-center gap-0.5 text-xs text-primary"
+                onClick={() => {
+                  const { [t.id]: _, ...rest } = edits;
+                  onEdits(rest);
+                }}
+              >
+                <X className="h-3 w-3" /> undo edit
+              </button>
             ),
-          )}
+          ),
+        )}
         {extra.map((t, i) =>
           row(
             `extra-${i}`,
@@ -120,15 +116,6 @@ export function QuoteTerms({
           ),
         )}
       </ul>
-      {(hidden > 0 || more) && (
-        <button
-          type="button"
-          className="text-sm font-medium text-primary"
-          onClick={() => setMore(!more)}
-        >
-          {more ? "Show selected only" : `+ ${hidden} more terms`}
-        </button>
-      )}
       <input
         placeholder="Add a term, press Enter"
         value={draft}
