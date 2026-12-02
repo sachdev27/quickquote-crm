@@ -248,6 +248,7 @@ export const invoices = sqliteTable("invoices", {
   buyer_address: text("buyer_address"),
   buyer_phone: text("buyer_phone"),
   buyer_gstin: text("buyer_gstin"),
+  buyer_more: text("buyer_more"), // JSON {contact_person, email, state, pan, ship_to}
   created_by: text("created_by"),
   created_at: now(),
 });

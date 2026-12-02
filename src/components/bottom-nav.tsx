@@ -79,6 +79,7 @@ export function PageShell({
   actions,
   bar,
   wide,
+  fill,
   back,
   children,
 }: {
@@ -87,6 +88,7 @@ export function PageShell({
   actions?: React.ReactNode; // right side of the title bar (all sizes)
   bar?: React.ReactNode; // sticky action bar above the mobile tab bar
   wide?: boolean; // use the full desktop width (tables, multi-pane)
+  fill?: boolean; // desktop: exactly one screen tall; panes inside scroll, the page doesn't
   children: React.ReactNode;
 }) {
   const navigate = useNavigate();
@@ -132,12 +134,12 @@ export function PageShell({
         ))}
       </aside>
 
-      <div className="lg:pl-[4.5rem] print:!pl-0">
+      <div className={cn("lg:pl-[4.5rem] print:!pl-0", fill && "lg:flex lg:h-screen lg:flex-col")}>
         <header className="no-print sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur">
           <div
             className={cn(
-              "mx-auto flex w-full max-w-md items-center justify-between gap-4 px-4 py-3 md:max-w-5xl lg:py-1.5",
-              wide && "lg:max-w-none lg:px-5",
+              "mx-auto flex w-full max-w-md items-center justify-between gap-4 px-4 py-3 md:max-w-5xl",
+              wide && "lg:max-w-none lg:px-8",
             )}
           >
             <div className="flex min-w-0 items-center gap-1">
@@ -154,7 +156,9 @@ export function PageShell({
                   <ArrowLeft className="h-5 w-5 lg:h-4 lg:w-4" />
                 </button>
               )}
-              <h1 className="truncate text-lg font-bold text-foreground lg:text-base">{title}</h1>
+              <h1 className="truncate text-lg font-semibold tracking-tight text-foreground lg:text-xl">
+                {title}
+              </h1>
             </div>
             <button
               type="button"
@@ -186,7 +190,8 @@ export function PageShell({
           className={cn(
             "mx-auto w-full max-w-md px-4 pt-4 md:max-w-5xl md:pb-10",
             bar ? "pb-44" : "pb-28",
-            wide && "lg:max-w-none lg:px-5 lg:pb-6 lg:pt-3",
+            wide && "lg:max-w-none lg:px-8 lg:pb-8 lg:pt-6",
+            fill && "lg:flex lg:min-h-0 lg:flex-1 lg:flex-col lg:pb-6",
           )}
         >
           {children}

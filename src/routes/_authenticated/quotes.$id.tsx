@@ -1,41 +1,33 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  CalendarClock,
-  Check,
-  FileText,
-  MessageCircle,
-  Pencil,
-  Phone,
-  Printer,
-  Trash2,
-} from "lucide-react";
+import { FileText, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { PageShell } from "@/components/bottom-nav";
-import { Card, Chips, inputCls } from "@/components/qq";
+import { Card, StatusPill, inputCls } from "@/components/qq";
 import { Button } from "@/components/ui/button";
 import { QuoteDocument } from "@/components/quote-document";
 import { ActivityPanel } from "@/components/activity-panel";
 import { QuoteHistory } from "@/components/quote-history";
 import {
-  addActivity,
   createInvoiceFromQuote,
   deleteQuote,
   getQuote,
-  listActivities,
   listCustomers,
-  setActivityDone,
   setQuoteCustomer,
   setQuoteStatus,
 } from "@/data/api";
 import { CustomerDialog } from "@/components/customer-dialog";
-import { fullAddress } from "@/lib/quote-doc";
-import { STATUS_LABELS, buildWhatsAppUrl, computeTotals } from "@/lib/quote";
+import { DocPanel, toolCls } from "@/components/doc-panel";
+import { usePdf } from "@/hooks/use-quote-pdf";
+import { fmtDate, fullAddress, isNonIsiDesc } from "@/lib/quote-doc";
+import { STATUS_LABELS, computeTotals, fmtMoney } from "@/lib/quote";
 
 export const Route = createFileRoute("/_authenticated/quotes/$id")({
-  validateSearch: (s: Record<string, unknown>): { print?: string } =>
-    typeof s["print"] === "string" ? { print: s["print"] } : {},
+  validateSearch: (s: Record<string, unknown>): { print?: string; share?: string } => ({
+    ...(s["print"] != null ? { print: String(s["print"]) } : {}),
+    ...(s["share"] != null ? { share: String(s["share"]) } : {}),
+  }),
   head: () => ({ meta: [{ title: "Quote — Tarko CRM" }] }),
   component: QuoteView,
 });
@@ -48,14 +40,20 @@ function QuoteView() {
     queryKey: ["quote", id],
     queryFn: () => getQuote({ data: { id } }),
   });
-  // ?print=1 (from AI Quote > Create quote + PDF): open the print dialog once, choose "Save as PDF"
-  const wantPrint = Route.useSearch().print;
+  const sheet = useRef<HTMLDivElement>(null);
+  const pdf = usePdf(sheet, data?.quote.quote_no ?? "quote", data);
+  // ?print=1 (AI Quote > Create quote + PDF) downloads the PDF; ?share=1 (Save & WhatsApp) offers it.
+  const { print: wantPdf, share: wantShare } = Route.useSearch();
   useEffect(() => {
-    if (!wantPrint || !data) return;
-    const t = setTimeout(() => window.print(), 600);
+    if (!data || (!wantPdf && !wantShare)) return;
     void navigate({ to: ".", search: {}, replace: true });
-    return () => clearTimeout(t);
-  }, [wantPrint, !!data]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (wantPdf) setTimeout(() => void pdf.download(), 700);
+    else
+      toast.message("Quote saved", {
+        duration: 15_000,
+        action: { label: "Send PDF on WhatsApp", onClick: () => void send() },
+      });
+  }, [wantPdf, wantShare, !!data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (error)
     return (
@@ -106,42 +104,27 @@ function QuoteView() {
       toast.error(e instanceof Error ? e.message : "Could not create the invoice");
     }
   };
-  const termText = q.terms ? q.terms.split("\n").filter(Boolean) : [];
-  const wa = buildWhatsAppUrl({
-    quoteNo: q.quote_no,
-    quoteDate: q.quote_date,
-    customerName: customer?.name ?? null,
-    customerPhone: customer?.phone ?? null,
-    companyName: brand
-      ? [brand.name, brand.tagline, brand.phone].filter(Boolean).join(" · ")
-      : null,
-    lines,
-    totals: t,
-    notes: [q.notes, ...termText].filter(Boolean).join("\n") || null,
-  });
+  async function send() {
+    const message = `Quotation ${q.quote_no} dated ${fmtDate(q.quote_date)}, total ${fmtMoney(t.total)} incl. GST.${brand ? ` ${brand.name}` : ""}`;
+    if (q.stage === "draft") void setStatus("sent");
+    await pdf.whatsapp(customer?.phone, message);
+  }
 
   return (
     <PageShell title={q.quote_no} wide back="/dashboard">
       {/* Desktop: actions, activity and history on the left, the document preview on the right. */}
-      <div className="mx-auto grid max-w-md gap-4 md:max-w-5xl lg:max-w-none lg:grid-cols-[23rem_minmax(0,1fr)] lg:grid-rows-[auto_1fr] lg:items-start lg:gap-x-3 lg:gap-y-2">
-        <div className="no-print space-y-3 lg:col-start-1 lg:row-start-1 lg:space-y-2">
-          <div className="flex gap-2 lg:gap-1.5">
-            <Button asChild className="h-12 flex-1 rounded-xl text-base font-semibold lg:text-sm">
-              <a
-                href={wa}
-                target="_blank"
-                rel="noreferrer"
-                onClick={() => q.stage === "draft" && setStatus("sent")}
-              >
-                <MessageCircle className="mr-2 h-5 w-5 lg:mr-1 lg:h-4 lg:w-4" /> Send on WhatsApp
-              </a>
-            </Button>
-            <Button asChild variant="outline" className="h-12 rounded-xl">
+      <div className="mx-auto grid max-w-md gap-4 md:max-w-5xl lg:max-w-none lg:grid-cols-[22rem_minmax(0,1fr)] lg:grid-rows-[auto_1fr] lg:items-start lg:gap-x-6">
+        <DocPanel
+          customer={customer?.name ?? "Walk-in customer"}
+          badge={<StatusPill status={q.stage} label={STATUS_LABELS[q.stage] ?? q.stage} />}
+          total={t.total}
+          pdf={pdf}
+          onSend={() => void send()}
+          third={
+            <Button asChild variant="outline" className={toolCls}>
               <Link
                 to="/new-quote"
                 search={{ edit: id }}
-                aria-label="Edit quote"
-                title="Edit quote"
                 onClick={(e) => {
                   if (
                     data.invoice &&
@@ -152,56 +135,71 @@ function QuoteView() {
                     e.preventDefault();
                 }}
               >
-                <Pencil className="h-5 w-5 lg:h-4 lg:w-4" />
-                <span className="hidden lg:inline">Edit</span>
+                <Pencil className="h-4 w-4" /> Edit
               </Link>
             </Button>
-            <Button
-              variant="outline"
-              className="h-12 rounded-xl"
-              onClick={() => window.print()}
-              aria-label="Print or save PDF"
-              title="Print or save PDF"
-            >
-              <Printer className="h-5 w-5 lg:h-4 lg:w-4" />
-              <span className="hidden lg:inline">Print</span>
-            </Button>
-            <Button
-              variant="ghost"
-              className="h-12 rounded-xl"
-              onClick={remove}
-              aria-label="Delete quote"
-              title="Delete quote"
-            >
-              <Trash2 className="h-5 w-5 lg:h-4 lg:w-4" />
-            </Button>
-          </div>
-          <Chips
-            label="Stage"
-            value={q.stage}
-            onChange={setStatus}
-            options={Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label }))}
-          />
-          {data.invoice ? (
-            <Button asChild variant="outline" className="h-11 w-full rounded-xl lg:h-8">
-              <Link to="/invoices/$id" params={{ id: data.invoice.id }}>
-                <FileText className="mr-1 h-4 w-4" /> Tax invoice {data.invoice.invoice_no}
-              </Link>
-            </Button>
-          ) : (
-            <Button
-              variant="outline"
-              className="h-11 w-full rounded-xl lg:h-8"
-              onClick={issueInvoice}
-            >
-              <FileText className="mr-1 h-4 w-4" /> Create tax invoice
-            </Button>
+          }
+        >
+          {lines.some((l) => isNonIsiDesc(l.description)) && (
+            <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              Non-ISI items:{" "}
+              {lines.flatMap((l, i) => (isNonIsiDesc(l.description) ? [i + 1] : [])).join(", ")}{" "}
+              (not printed)
+            </p>
           )}
-        </div>
-        <div className="min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+          <div
+            role="radiogroup"
+            aria-label="Stage"
+            className="grid grid-cols-5 rounded-xl bg-secondary p-1"
+          >
+            {Object.entries(STATUS_LABELS).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={q.stage === value}
+                onClick={() => void setStatus(value)}
+                className={`truncate rounded-lg py-2 text-[11px] font-medium transition-colors ${
+                  q.stage === value
+                    ? "bg-card text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {value === "negotiation" ? "Talks" : label}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center justify-between border-t border-border pt-4 text-sm font-medium">
+            {data.invoice ? (
+              <Link
+                to="/invoices/$id"
+                params={{ id: data.invoice.id }}
+                className="inline-flex items-center gap-2 text-primary"
+              >
+                <FileText className="h-4 w-4" /> Invoice {data.invoice.invoice_no}
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={issueInvoice}
+                className="inline-flex items-center gap-2 text-primary"
+              >
+                <FileText className="h-4 w-4" /> Create tax invoice
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={remove}
+              className="inline-flex items-center gap-1.5 text-muted-foreground hover:text-destructive"
+            >
+              <Trash2 className="h-4 w-4" /> Delete
+            </button>
+          </div>
+        </DocPanel>
+        <div ref={sheet} className="min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1">
           <QuoteDocument data={data} />
         </div>
-        <div className="no-print space-y-4 lg:col-start-1 lg:row-start-2 lg:space-y-3">
+        <div className="no-print space-y-4 lg:col-start-1 lg:row-start-2">
           <QuoteCustomer quoteId={id} customer={customer} />
           <ActivityPanel target={{ quoteId: id }} phone={customer?.phone ?? null} />
           <QuoteHistory quoteId={id} />
@@ -222,6 +220,7 @@ function QuoteCustomer({ quoteId, customer }: { quoteId: string; customer: Cust 
     staleTime: 60_000,
   });
   const [dlg, setDlg] = useState<null | "edit" | "new">(null);
+  const [switching, setSwitching] = useState(false);
   const full = customer as (Cust & Record<string, string | null>) | null;
   // fields still empty on this customer: a nudge to complete the record
   const missing = full
@@ -279,23 +278,33 @@ function QuoteCustomer({ quoteId, customer }: { quoteId: string; customer: Cust 
           No customer on this quotation (walk-in). Add one, or pick an existing one below.
         </p>
       )}
-      <select
-        aria-label="Change customer"
-        value={customer?.id ?? ""}
-        onChange={(e) => (e.target.value === "__new" ? setDlg("new") : pick(e.target.value))}
-        className={`${inputCls} h-10 text-sm`}
-      >
-        <option value="">
-          {customer ? "Remove customer (walk-in)" : "Pick an existing customer…"}
-        </option>
-        {all?.map((c) => (
-          <option key={c.id} value={c.id}>
-            {c.name}
-            {c.phone ? ` · ${c.phone}` : ""}
+      {customer && !switching ? (
+        <button
+          type="button"
+          className="text-xs font-medium text-muted-foreground hover:text-foreground"
+          onClick={() => setSwitching(true)}
+        >
+          Change customer
+        </button>
+      ) : (
+        <select
+          aria-label="Change customer"
+          value={customer?.id ?? ""}
+          onChange={(e) => (e.target.value === "__new" ? setDlg("new") : pick(e.target.value))}
+          className={`${inputCls} h-10 text-sm`}
+        >
+          <option value="">
+            {customer ? "Remove customer (walk-in)" : "Pick an existing customer…"}
           </option>
-        ))}
-        <option value="__new">+ New customer…</option>
-      </select>
+          {all?.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+              {c.phone ? ` · ${c.phone}` : ""}
+            </option>
+          ))}
+          <option value="__new">+ New customer…</option>
+        </select>
+      )}
       <CustomerDialog
         open={!!dlg}
         onOpenChange={(o) => !o && setDlg(null)}

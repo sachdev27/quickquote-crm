@@ -8,8 +8,11 @@ export function Card({
   aside,
   children,
   className,
+  level,
 }: {
-  title?: string;
+  // eye order on a busy page: main (the work) > side (helpers) > quiet (rarely touched)
+  level?: "main" | "side" | "quiet";
+  title?: React.ReactNode;
   aside?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
@@ -17,19 +20,29 @@ export function Card({
   return (
     <section
       className={cn(
-        "rounded-2xl border border-border bg-card p-4 shadow-[0_1px_0_rgb(0_0_0/0.02)] lg:rounded-xl lg:p-3",
+        "rounded-2xl border border-border/70 bg-card p-5 shadow-[0_1px_2px_rgb(0_0_0/0.03)]",
+        level === "main" && "border-border shadow-[0_10px_30px_-12px_rgb(15_30_50/0.18)] lg:p-6",
+        level === "side" && "bg-card/70 shadow-none",
+        level === "quiet" && "border-border/50 bg-transparent shadow-none",
         className,
       )}
     >
       {(title || aside) && (
-        <div className="mb-3 flex items-center justify-between lg:mb-2">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+        <div className="mb-4 flex items-center justify-between">
+          <h2
+            className={cn(
+              "text-xs font-semibold uppercase tracking-wider text-muted-foreground",
+              level === "main" && "font-display text-xl normal-case tracking-tight text-foreground",
+              level === "side" && "text-sm normal-case tracking-normal text-foreground/80",
+              level === "quiet" && "text-sm font-medium normal-case tracking-normal",
+            )}
+          >
             {title}
           </h2>
           {aside}
         </div>
       )}
-      <div className="space-y-3 lg:space-y-2">{children}</div>
+      <div className="space-y-3">{children}</div>
     </section>
   );
 }
@@ -54,7 +67,9 @@ export function Chips<T extends string | number>({
   options,
   label,
   compact,
+  tone,
 }: {
+  tone?: "dark" | "soft"; // selected-chip weight: dark for the top level, soft below it
   value: T;
   onChange: (v: T) => void;
   options: { value: T; label: string; sub?: string }[];
@@ -82,6 +97,9 @@ export function Chips<T extends string | number>({
               on
                 ? "border-primary bg-primary text-primary-foreground"
                 : "border-border bg-background text-foreground active:bg-secondary",
+              tone === "dark" && on && "border-foreground bg-foreground text-background",
+              tone === "soft" && on && "border-primary/30 bg-primary/10 text-primary",
+              tone === "soft" && !on && "border-transparent bg-transparent text-muted-foreground",
             )}
           >
             <span className="tabular-nums leading-tight">{o.label}</span>
@@ -89,7 +107,7 @@ export function Chips<T extends string | number>({
               <span
                 className={cn(
                   "text-[10px] font-normal leading-tight",
-                  on ? "text-primary-foreground/80" : "text-muted-foreground",
+                  on && tone !== "soft" ? "text-primary-foreground/80" : "text-muted-foreground",
                 )}
               >
                 {o.sub}

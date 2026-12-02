@@ -110,11 +110,10 @@
   }
 }
 
-/* Desktop density: a 14px root makes every rem-based size (type, spacing, controls) about 12% tighter,
-   so pages need less scrolling. Phones keep 16px for tap targets; print resets to 16px below. */
+/* Desktop density: a 15px root keeps pages compact without feeling squeezed. Phones keep 16px for tap targets; print resets to 16px below. */
 @media (min-width: 1024px) {
   html {
-    font-size: 14px;
+    font-size: 15px;
   }
 }
 
@@ -138,6 +137,8 @@
   line-height: 1.35;
   font-variant-numeric: tabular-nums lining-nums;
   color-scheme: light;
+  -webkit-text-size-adjust: 100%; /* phones must not boost the sheet's font sizes */
+  text-size-adjust: 100%;
   box-shadow:
     0 1px 2px rgb(0 0 0 / 0.06),
     0 4px 16px rgb(0 0 0 / 0.08);

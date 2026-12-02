@@ -1,8 +1,8 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { UNIT_LABELS, computeTotals, fmtNum, inWords, lineWeight, type Line } from "@/lib/quote";
+import { UNIT_LABELS, computeTotals, fmtNum, inWords, type Line } from "@/lib/quote";
 import { colourOf, drawingOf, dwcSpec, pipeSpec } from "@/lib/pipe-spec";
 import { DwcSection } from "@/components/dwc-section";
-import { fmtAmt, fmtDate, fullAddress, stateOf, validUntil } from "@/lib/quote-doc";
+import { fmtAmt, fmtDate, fullAddress, printDesc, stateOf, validUntil } from "@/lib/quote-doc";
 import { PipeSection } from "@/components/pipe-section";
 import { FittingDrawing } from "@/components/fitting-drawing";
 import type { getQuote } from "@/data/api";
@@ -87,7 +87,6 @@ export function QuoteDocument({
   const t = computeTotals(lines, q.extra_charges, { inclusive: false, igst });
   const specs = lines.map(pipeSpec);
   const dwc = lines.map(dwcSpec);
-  const totalKg = lines.reduce((s, l) => s + (l.weightKg > 0 ? lineWeight(l) : 0), 0);
   const validTill = isInv ? null : validUntil(q.quote_date, termList);
   const placeOfSupply = stateOf(customer?.gstin) ?? stateOf(brand?.gstin);
   const customerState = stateOf(customer?.gstin) ?? customer?.state ?? null;
@@ -169,7 +168,7 @@ export function QuoteDocument({
                 </header>
 
                 {/* 2. Parties and quotation particulars */}
-                <section className="mt-[3mm] grid grid-cols-[1fr_74mm] border border-[var(--qd-line)]">
+                <section className="mt-[5mm] grid grid-cols-[1fr_74mm] border border-[var(--qd-line)]">
                   <div className="p-[3mm]">
                     <Label>Bill to</Label>
                     <p className="mt-[1mm] text-[10pt] font-semibold text-[var(--qd-ink)]">
@@ -213,7 +212,7 @@ export function QuoteDocument({
                 </section>
 
                 {/* 3. Line items */}
-                <table className="mt-[3mm] w-full border-collapse text-[8.5pt]">
+                <table className="mt-[5mm] w-full border-collapse text-[8.5pt]">
                   <thead>
                     <tr className="bg-[var(--qd-accent)] text-left text-[7pt] uppercase tracking-wide text-white">
                       <Th className="w-[7mm] text-center">Sr.</Th>
@@ -244,7 +243,9 @@ export function QuoteDocument({
                               )
                             )}
                             <div className="min-w-0">
-                              <p className="font-medium text-[var(--qd-ink)]">{l.description}</p>
+                              <p className="font-medium text-[var(--qd-ink)]">
+                                {printDesc(l.description)}
+                              </p>
                             </div>
                           </div>
                         </Td>
@@ -273,7 +274,7 @@ export function QuoteDocument({
                 </table>
 
                 {/* 4. Tax summary and totals */}
-                <section className="mt-[3mm] grid break-inside-avoid grid-cols-[1fr_64mm] gap-[6mm]">
+                <section className="mt-[7mm] grid break-inside-avoid grid-cols-[1fr_64mm] gap-[6mm]">
                   <div>
                     <Label>Tax summary (HSN/SAC-wise)</Label>
                     <table className="mt-[1.5mm] w-full border-collapse text-[7.5pt]">
@@ -325,14 +326,10 @@ export function QuoteDocument({
                         ))}
                       </tbody>
                     </table>
-                    <div className="mt-[3mm]">
+                    <div className="mt-[5mm]">
                       <Label>Amount in words</Label>
                       <p className="mt-[0.5mm] text-[8.5pt] font-medium text-[var(--qd-ink)]">
                         Indian Rupees {inWords(t.total).replace(/ Rupees Only$/, "")} Only
-                      </p>
-                      <p className="mt-[1.5mm] text-[7.5pt] text-[var(--qd-muted)]">
-                        {lines.length} {lines.length === 1 ? "item" : "items"}
-                        {totalKg > 0 && ` · total weight ${fmtNum(totalKg)} kg`}
                       </p>
                     </div>
                   </div>
@@ -373,7 +370,7 @@ export function QuoteDocument({
                 </section>
 
                 {/* 5. Terms, customer acceptance and signature */}
-                <section className="mt-[3mm] grid break-inside-avoid grid-cols-[1fr_44mm_50mm] gap-[6mm] border-t border-[var(--qd-line)] pt-[3mm] text-[8pt]">
+                <section className="mt-[7mm] grid break-inside-avoid grid-cols-[1fr_44mm_50mm] gap-[6mm] border-t border-[var(--qd-line)] pt-[5mm] text-[8pt]">
                   <div>
                     {(termList.length > 0 || q.notes) && (
                       <>
@@ -417,7 +414,7 @@ export function QuoteDocument({
                 </section>
 
                 {/* 7. Notes on the document */}
-                <footer className="mt-[3mm] break-inside-avoid border-t border-[var(--qd-line)] pt-[2mm] text-[7pt] leading-snug text-[var(--qd-muted)]">
+                <footer className="mt-[6mm] break-inside-avoid border-t border-[var(--qd-line)] pt-[3mm] text-[7pt] leading-snug text-[var(--qd-muted)]">
                   <p className="flex justify-between gap-[4mm]">
                     <span>
                       Rates per unit, excluding GST.

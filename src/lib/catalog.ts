@@ -25,14 +25,19 @@ export function sectionOf(p: P) {
   return label;
 }
 
+// HDPE pipe and the families sold exactly like it (PLB duct): size x PN grid, rolls, IS 4984 weights.
+export const isHdpeLike = (category: string) =>
+  category === "pipe" || categoryDefaults(category).weightMethod === "is4984";
+
 export function shortName(p: P) {
-  return p.category === "pipe" && p.size_mm
+  return isHdpeLike(p.category) && p.size_mm
     ? `${p.size_mm} mm${p.inch ? ` (${p.inch})` : ""} · ${p.pn ?? ""}`
     : p.name;
 }
 
 // One catalog row for a new HDPE pipe (used by the quote picker's "+ New" and the weight chart).
 export function newPipe(o: {
+  category?: string; // an HDPE-like family; HDPE pipe by default
   grade: string;
   roll: string;
   size: number;
@@ -44,7 +49,7 @@ export function newPipe(o: {
 }) {
   const pn = normalizePn(o.pn);
   return {
-    category: "pipe" as const,
+    category: o.category ?? "pipe",
     rate_group_id: o.groupId,
     grade: o.grade,
     roll: o.roll,
@@ -56,7 +61,7 @@ export function newPipe(o: {
     weight_kg: o.weight,
     gst_rate: 18,
     hsn: "3917 21 90",
-    name: `HDPE Pipe ${o.grade} ${o.size} mm${o.inch ? ` (${o.inch})` : ""} ${pn}${o.roll === "cut" ? " · cut roll" : ""}`,
+    name: `${(o.category ?? "pipe") === "pipe" ? "HDPE Pipe" : (CATEGORY_LABELS[o.category!] ?? "Pipe")} ${o.grade} ${o.size} mm${o.inch ? ` (${o.inch})` : ""} ${pn}${o.roll === "cut" ? " · cut roll" : ""}`,
     active: true,
   };
 }
@@ -98,7 +103,7 @@ export const quoteTitle = (
   }
   const pn = p.pn ? normalizePn(p.pn) : "";
   return [
-    (p.category === "pipe" || p.category === "sprinkler") && brand && !has(brand) ? brand : "",
+    (isHdpeLike(p.category) || p.category === "sprinkler") && brand && !has(brand) ? brand : "",
     p.category === "sprinkler" && !has("sprinkler") ? "Sprinkler Pipe" : "",
     p.name,
     // graded subcategories (sprinkler PE 63 / PE 80 twins) print their grade

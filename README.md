@@ -11,7 +11,7 @@ Runs on Cloudflare Workers + D1, login via Cloudflare Access.
 
 (`dev.sh` picks Node 22+, installs packages if needed, then runs `npm run local`.)
 
-Deploy: merging to `main` deploys via CI; `./deploy.sh` does it by hand (checks, asks, then `npm run deploy`).
+Deploy: `./deploy.sh` from `main` (runs the checks, asks, then `npm run deploy`). Merging does not deploy.
 
 Applies migrations to a local D1 (`.wrangler/state`) and starts the dev server at the URL Vite prints (usually http://localhost:8080).
 
@@ -31,20 +31,13 @@ npm run deploy
 
 Applies pending D1 migrations, builds, and deploys the Worker.
 
-## Automatic deploys (GitHub Actions)
+## Testing and deploying
 
-`.github/workflows/deploy.yml` runs typecheck, lint, tests and a build on every pull request, and on
-every push to `main` runs `npm run deploy` (D1 migrations → build → `wrangler deploy`).
-It can also be run by hand from the Actions tab ("Run workflow").
+There is no GitHub CI. Both happen on this machine:
 
-One-time setup:
-
-1. Cloudflare → My Profile → API Tokens → Create Token → "Edit Cloudflare Workers" template, then
-   add the permission **Account · D1 · Edit**. Limit it to your account.
-2. GitHub → repo Settings → Secrets and variables → Actions → New repository secret:
-   - `CLOUDFLARE_API_TOKEN` – the token from step 1
-   - `CLOUDFLARE_ACCOUNT_ID` – shown in the Cloudflare dashboard (Workers & Pages, right sidebar)
-3. Optional: Settings → Environments → `production` → add required reviewers to approve each deploy.
+- `npm run check`: typecheck, lint, tests and a production build.
+- `./deploy.sh`: from an up-to-date `main`, runs the checks, asks to confirm, then applies D1 migrations
+  and deploys. Run `npx wrangler login` once, with the Cloudflare account that holds `tarko-crm`.
 
 ## AI Quote (enquiry → draft quote)
 

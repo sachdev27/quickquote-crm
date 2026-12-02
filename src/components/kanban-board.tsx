@@ -48,14 +48,6 @@ const DOT: Record<Col, string> = {
   won: "bg-emerald-600",
   lost: "bg-rose-500",
 };
-const TOP: Record<Col, string> = {
-  enquiry: "border-t-violet-500",
-  draft: "border-t-slate-400",
-  sent: "border-t-sky-500",
-  negotiation: "border-t-amber-500",
-  won: "border-t-emerald-600",
-  lost: "border-t-rose-500",
-};
 const CLOSED_SHOWN = 8; // Won / Lost columns show the latest few; the rest are one click away
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -183,12 +175,12 @@ export function KanbanBoard({
         setDragging(null);
         setOver(null);
       }}
-      className={`group relative rounded-lg border border-border bg-card p-2.5 shadow-sm transition hover:shadow-md ${
+      className={`group relative rounded-xl border border-border/60 bg-card p-3 shadow-[0_1px_2px_rgb(0_0_0/0.04)] transition hover:shadow-md ${
         mobile ? "" : "cursor-grab active:cursor-grabbing"
       } ${dragging === r.id ? "opacity-40" : ""}`}
     >
       <Link to="/quotes/$id" params={{ id: r.id }} className="block pr-7">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
           {avatar(r.customer_name)}
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold leading-tight">
@@ -199,8 +191,8 @@ export function KanbanBoard({
             </p>
           </div>
         </div>
-        <p className="mt-1.5 text-base font-bold tabular-nums leading-none">{fmtMoney(r.total)}</p>
-        <div className="mt-1.5 flex items-center justify-between gap-2">
+        <p className="mt-3 text-lg font-semibold tabular-nums leading-none">{fmtMoney(r.total)}</p>
+        <div className="mt-3 flex items-center justify-between gap-2">
           {ageBadge(r.updated_at, ["draft", "sent", "negotiation"].includes(r.status))}
           {followBadge(nextFollow((f) => f.a.quote_id === r.id))}
         </div>
@@ -362,7 +354,7 @@ export function KanbanBoard({
       </div>
 
       {/* desktop: columns scroll sideways if the window is narrow */}
-      <div className="hidden auto-cols-[minmax(14rem,1fr)] grid-flow-col gap-3 overflow-x-auto pb-2 lg:grid">
+      <div className="hidden min-h-0 flex-1 auto-cols-[minmax(11rem,1fr)] grid-flow-col grid-rows-1 gap-3 overflow-x-auto lg:grid">
         {COLS.map((c) => {
           const closed = c === "won" || c === "lost";
           const hidden = closed && !showAll[c] ? Math.max(0, count(c) - CLOSED_SHOWN) : 0;
@@ -382,18 +374,16 @@ export function KanbanBoard({
                 setOver(null);
                 drop(c, e.dataTransfer.getData("text/plain"));
               }}
-              className={`flex min-h-[62vh] flex-col rounded-2xl border border-t-4 lg:min-h-[calc(100vh-8.5rem)] lg:rounded-xl border-border bg-secondary/40 transition-colors ${TOP[c]} ${
+              className={`flex min-h-0 flex-col rounded-2xl bg-secondary/50 transition-colors ${
                 over === c ? "bg-primary/10 ring-2 ring-primary" : ""
               }`}
             >
-              <header className="px-2.5 pb-1.5 pt-2">
+              <header className="px-3 pb-3 pt-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
-                    <span className={`size-2.5 shrink-0 rounded-full ${DOT[c]}`} />
+                    <span className={`size-2 shrink-0 rounded-full ${DOT[c]}`} />
                     <h3 className="truncate text-sm font-semibold">{LABEL(c)}</h3>
-                    <span className="rounded-full bg-background px-2 py-0.5 text-xs font-semibold tabular-nums text-muted-foreground">
-                      {count(c)}
-                    </span>
+                    <span className="text-xs tabular-nums text-muted-foreground">{count(c)}</span>
                   </div>
                   {c === "enquiry" && (
                     <button
@@ -405,14 +395,14 @@ export function KanbanBoard({
                     </button>
                   )}
                 </div>
-                <p className="text-sm font-bold tabular-nums" title={HINT[c]}>
+                <p className="mt-1 text-xs tabular-nums text-muted-foreground" title={HINT[c]}>
                   {fmtMoney(value(c))}
                 </p>
               </header>
-              <div className="flex-1 space-y-1.5 overflow-y-auto px-1.5 pb-1.5">
+              <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-2 pb-2">
                 {count(c) === 0 && (
-                  <p className="rounded-xl border border-dashed border-border/80 px-3 py-6 text-center text-xs text-muted-foreground">
-                    {over === c ? "Drop here" : "No deals"}
+                  <p className="py-6 text-center text-xs text-muted-foreground/60">
+                    {over === c ? "Drop here" : "—"}
                   </p>
                 )}
                 {cardsOf(c)}
