@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { UNIT_LABELS, computeTotals, fmtNum, inWords, lineWeight, type Line } from "@/lib/quote";
+import { UNIT_LABELS, computeTotals, fmtNum, inWords, type Line } from "@/lib/quote";
 import { colourOf, drawingOf, dwcSpec, pipeSpec } from "@/lib/pipe-spec";
 import { DwcSection } from "@/components/dwc-section";
 import { fmtAmt, fmtDate, fullAddress, stateOf, validUntil } from "@/lib/quote-doc";
@@ -87,7 +87,6 @@ export function QuoteDocument({
   const t = computeTotals(lines, q.extra_charges, { inclusive: false, igst });
   const specs = lines.map(pipeSpec);
   const dwc = lines.map(dwcSpec);
-  const totalKg = lines.reduce((s, l) => s + (l.weightKg > 0 ? lineWeight(l) : 0), 0);
   const validTill = isInv ? null : validUntil(q.quote_date, termList);
   const placeOfSupply = stateOf(customer?.gstin) ?? stateOf(brand?.gstin);
   const customerState = stateOf(customer?.gstin) ?? customer?.state ?? null;
@@ -329,10 +328,6 @@ export function QuoteDocument({
                       <Label>Amount in words</Label>
                       <p className="mt-[0.5mm] text-[8.5pt] font-medium text-[var(--qd-ink)]">
                         Indian Rupees {inWords(t.total).replace(/ Rupees Only$/, "")} Only
-                      </p>
-                      <p className="mt-[1.5mm] text-[7.5pt] text-[var(--qd-muted)]">
-                        {lines.length} {lines.length === 1 ? "item" : "items"}
-                        {totalKg > 0 && ` · total weight ${fmtNum(totalKg)} kg`}
                       </p>
                     </div>
                   </div>

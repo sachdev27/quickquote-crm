@@ -293,30 +293,3 @@ export function inWords(amount: number): string {
   if (n) parts.push(below1000(n));
   return `${parts.join(" ")} Rupees Only`;
 }
-
-export function buildWhatsAppUrl(opts: {
-  quoteNo: string;
-  quoteDate: string;
-  customerName: string | null;
-  customerPhone: string | null;
-  companyName: string | null;
-  lines: Line[];
-  totals: Totals;
-  notes: string | null;
-}): string {
-  const out = ["*PROFORMA QUOTATION*", `${opts.quoteNo} · ${opts.quoteDate}`];
-  if (opts.customerName) out.push(`To: ${opts.customerName}`);
-  out.push("");
-  opts.lines.forEach((l, i) =>
-    out.push(
-      `${i + 1}. ${l.description}\n    ${fmtNum(l.qty)} ${UNIT_LABELS[l.unit]} × ${fmtMoney(l.unitPrice)} = ${fmtMoney(lineGross(l))}`,
-    ),
-  );
-  out.push("", `Taxable: ${fmtMoney(opts.totals.taxable)}`, `GST: ${fmtMoney(opts.totals.tax)}`);
-  if (opts.totals.roundOff) out.push(`Round off: ${fmtMoney(opts.totals.roundOff)}`);
-  out.push(`*Total: ${fmtMoney(opts.totals.total)}* (incl. GST)`);
-  if (opts.notes) out.push("", opts.notes);
-  if (opts.companyName) out.push("", opts.companyName);
-  const d = (opts.customerPhone ?? "").replace(/\D/g, "");
-  return `https://wa.me/${d.length === 10 ? "91" + d : d}?text=${encodeURIComponent(out.join("\n"))}`;
-}

@@ -27,6 +27,7 @@ import {
   setQuoteStatus,
 } from "@/data/api";
 import { EnquiryDialog } from "@/components/enquiry-dialog";
+import { fmtDate } from "@/lib/quote-doc";
 import { QuoteDocument } from "@/components/quote-document";
 import { Button } from "@/components/ui/button";
 
@@ -146,8 +147,8 @@ function Dashboard() {
   }
 
   return (
-    <PageShell title="Quotes" wide>
-      <div className="mb-4 grid grid-cols-2 gap-3 lg:mb-2 lg:grid-cols-4 lg:gap-2">
+    <PageShell title="Quotes" wide fill>
+      <div className="mb-4 grid shrink-0 grid-cols-2 gap-px overflow-hidden rounded-2xl border border-border/70 bg-border/70 lg:mb-6 lg:grid-cols-4">
         <Stat
           label={`Pipeline · ${open.length} open`}
           value={fmtMoney(open.reduce((s, r) => s + r.total, 0))}
@@ -173,7 +174,7 @@ function Dashboard() {
           type="button"
           onClick={toggleInsights}
           aria-expanded={insightsOpen}
-          className="mb-3 inline-flex items-center gap-2 text-sm font-semibold text-muted-foreground hover:text-foreground lg:mb-1.5 lg:text-xs"
+          className="mb-3 inline-flex shrink-0 items-center gap-2 self-start text-sm font-medium text-muted-foreground hover:text-foreground"
         >
           <ChevronDown
             className={`h-4 w-4 transition-transform ${insightsOpen ? "" : "-rotate-90"}`}
@@ -187,7 +188,7 @@ function Dashboard() {
         </button>
       )}
       {insightsOpen && (due.length > 0 || byBrand.length > 0) && (
-        <div className="mb-4 grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <div className="mb-4 grid shrink-0 grid-cols-1 gap-3 lg:max-h-[30vh] lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:overflow-y-auto">
           <div className="min-w-0 rounded-2xl border border-border bg-card p-4">
             <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               Today's follow-ups
@@ -260,7 +261,7 @@ function Dashboard() {
         </div>
       )}
 
-      <div className="mb-3 flex flex-wrap items-center gap-2 lg:mb-2">
+      <div className="mb-3 flex shrink-0 flex-wrap items-center gap-3 lg:mb-4">
         <div
           role="radiogroup"
           aria-label="View"
@@ -316,7 +317,7 @@ function Dashboard() {
         )}
       </div>
       {view === "list" && (
-        <div className="mb-4 lg:mb-2">
+        <div className="mb-4 shrink-0">
           <Chips
             label="Status filter"
             value={status}
@@ -427,11 +428,11 @@ function DesktopQuotes({ rows }: { rows: QRow[] }) {
     queryFn: () => getQuote({ data: { id: current } }),
     enabled: !!current,
   });
-  const th = (key: SortKey, label: string, right = false) => (
-    <th className={`py-2 px-2 font-semibold ${right ? "text-right" : ""}`}>
+  const th = (key: SortKey, label: string, cls = "") => (
+    <th className={`px-4 py-3 font-medium ${cls}`}>
       <button
         type="button"
-        className="inline-flex items-center gap-1 uppercase hover:text-foreground"
+        className="inline-flex items-center gap-1 hover:text-foreground"
         onClick={() => setSort({ key, asc: sort.key === key ? !sort.asc : true })}
       >
         {label}
@@ -441,17 +442,15 @@ function DesktopQuotes({ rows }: { rows: QRow[] }) {
     </th>
   );
   return (
-    <div className="hidden gap-4 lg:grid lg:grid-cols-2 lg:items-start">
-      <div className="overflow-hidden rounded-2xl border border-border bg-card">
+    <div className="hidden min-h-0 flex-1 gap-6 lg:grid lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:grid-rows-1">
+      <div className="min-h-0 overflow-y-auto rounded-2xl border border-border/70 bg-card">
         <table className="w-full tabular-nums">
-          <thead className="border-b border-border bg-secondary/50 text-left text-xs tracking-wide text-muted-foreground">
+          <thead className="sticky top-0 z-10 border-b border-border/70 bg-card text-left text-xs text-muted-foreground">
             <tr>
-              {th("quote_no", "Quote")}
-              {th("quote_date", "Date")}
               {th("customer_name", "Customer")}
-              {th("brand_name", "Brand")}
-              {th("total", "Total", true)}
+              {th("quote_date", "Date")}
               {th("status", "Status")}
+              {th("total", "Total", "text-right")}
             </tr>
           </thead>
           <tbody>
@@ -459,34 +458,37 @@ function DesktopQuotes({ rows }: { rows: QRow[] }) {
               <tr
                 key={r.id}
                 onClick={() => setSel(r.id)}
-                className={`cursor-pointer whitespace-nowrap border-b border-border/50 text-sm ${r.id === current ? "bg-primary/10" : "hover:bg-secondary/50"}`}
+                className={`cursor-pointer border-b border-border/50 text-sm transition-colors last:border-0 ${r.id === current ? "bg-primary/[0.07]" : "hover:bg-secondary/50"}`}
               >
-                <td className="px-2 py-2.5 font-semibold">{r.quote_no}</td>
-                <td className="px-2 text-muted-foreground">{r.quote_date}</td>
-                <td className="px-2">
-                  {r.customer_name ?? <span className="text-muted-foreground">Walk-in</span>}
+                <td className="w-full max-w-0 px-4 py-4">
+                  <p className="truncate font-semibold">{r.customer_name ?? "Walk-in"}</p>
+                  <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                    {r.quote_no} · {r.brand_name}
+                  </p>
                 </td>
-                <td className="px-2 text-muted-foreground">{r.brand_name}</td>
-                <td className="px-2 text-right font-semibold">{fmtMoney(r.total)}</td>
-                <td className="px-2">
+                <td className="whitespace-nowrap px-4 text-muted-foreground">
+                  {fmtDate(r.quote_date)}
+                </td>
+                <td className="px-4">
                   <StatusPill status={r.status} label={STATUS_LABELS[r.status] ?? r.status} />
+                </td>
+                <td className="whitespace-nowrap px-4 text-right text-base font-semibold">
+                  {fmtMoney(r.total)}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <div className="sticky top-20 space-y-2">
+      <div className="flex min-h-0 flex-col gap-3">
         {current && (
-          <div className="flex justify-end">
-            <Button asChild variant="outline" className="h-9 rounded-lg">
-              <Link to="/quotes/$id" params={{ id: current }}>
-                <ExternalLink className="mr-1 h-4 w-4" /> Open · WhatsApp · print
-              </Link>
-            </Button>
-          </div>
+          <Button asChild variant="outline" className="h-10 self-end rounded-lg">
+            <Link to="/quotes/$id" params={{ id: current }}>
+              <ExternalLink className="mr-2 h-4 w-4" /> Open quote
+            </Link>
+          </Button>
         )}
-        <div className="max-h-[calc(100vh-8rem)] overflow-y-auto rounded-2xl">
+        <div className="min-h-0 flex-1 overflow-y-auto rounded-2xl">
           {preview.data ? (
             <QuoteDocument data={preview.data} />
           ) : (
@@ -500,9 +502,13 @@ function DesktopQuotes({ rows }: { rows: QRow[] }) {
 
 function Stat({ label, value, tone }: { label: string; value: string; tone?: string }) {
   return (
-    <div className="rounded-2xl border border-border bg-card p-4 lg:flex lg:items-baseline lg:justify-between lg:gap-2 lg:rounded-lg lg:px-3 lg:py-1.5">
-      <p className="text-xs font-medium text-muted-foreground">{label}</p>
-      <p className={`text-xl font-bold tabular-nums lg:text-base ${tone ?? ""}`}>{value}</p>
+    <div className="bg-card px-5 py-4">
+      <p className="truncate text-xs text-muted-foreground">{label}</p>
+      <p
+        className={`mt-1 font-display text-xl font-semibold tracking-tight tabular-nums lg:text-2xl ${tone ?? ""}`}
+      >
+        {value}
+      </p>
     </div>
   );
 }

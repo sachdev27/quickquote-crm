@@ -35,6 +35,7 @@ export function ActivityPanel({
   const [kind, setKind] = useState<Kind>("call");
   const [text, setText] = useState("");
   const [due, setDue] = useState("");
+  const [adding, setAdding] = useState(false);
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ["activities", key] });
     qc.invalidateQueries({ queryKey: ["followups"] });
@@ -51,6 +52,7 @@ export function ActivityPanel({
         });
       setText("");
       setDue("");
+      setAdding(false);
       refresh();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not save");
@@ -117,7 +119,12 @@ export function ActivityPanel({
         </ul>
       )}
 
-      <div className="space-y-2 rounded-xl border border-border p-3 lg:space-y-1.5 lg:rounded-lg lg:p-2">
+      {!adding && (
+        <Button variant="ghost" className="h-10 w-full rounded-lg" onClick={() => setAdding(true)}>
+          + Log activity or follow-up
+        </Button>
+      )}
+      <div hidden={!adding} className="space-y-3 rounded-xl bg-secondary/50 p-3">
         <Chips<Kind>
           label="Activity type"
           value={kind}
@@ -164,9 +171,6 @@ export function ActivityPanel({
       </div>
 
       <ul className="space-y-2 lg:space-y-1.5">
-        {history.length === 0 && (
-          <li className="text-sm text-muted-foreground">No activity yet.</li>
-        )}
         {history.map((a) => (
           <li key={a.id} className="border-l-2 border-border pl-3 text-sm">
             <p className="text-xs text-muted-foreground">

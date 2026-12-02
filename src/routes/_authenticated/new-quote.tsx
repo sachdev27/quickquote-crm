@@ -1,5 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { CategoryChips } from "@/components/category-chips";
+import { QuoteTerms } from "@/components/quote-terms";
 import { fixedPrice, groupIdFor, isPieceGroup, priceMethodOf } from "@/lib/pricing";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -39,7 +40,6 @@ import {
   CATEGORY_LABELS,
   categoryDefaults,
   categoryRank,
-  buildWhatsAppUrl,
   GST_OPTIONS,
   UNIT_LABELS,
   computeTotals,
@@ -79,7 +79,14 @@ type CustomerRow = NonNullable<Awaited<ReturnType<typeof listCustomers>>>[number
 // rateEdited: a hand-typed ₹/kg on the line wins over the quote's rate card.
 // rollLen: metres per roll (pipes in metres only); the roll layout is also written into the description.
 // fromSaved: loaded from a saved quote, so its ₹/kg is frozen but not an edit made now.
-type Draft = Line & { key: string; rateEdited: boolean; rollLen?: number; fromSaved?: boolean };
+// nonIsi: priced on the non-ISI raw; one quote can carry ISI and non-ISI lines side by side.
+type Draft = Line & {
+  key: string;
+  rateEdited: boolean;
+  nonIsi: boolean;
+  rollLen?: number;
+  fromSaved?: boolean;
+};
 type RateForm = {
   raw: string;
   rawNonIsi: string; // blank = no separate non-ISI price
@@ -169,7 +176,7 @@ function NewQuote() {
   }, []);
   const [presetId, setPresetId] = useState("");
   const [profileId, setProfileId] = useState("");
-  const [nonIsi, setNonIsi] = useState(false);
+  const [nonIsi, setNonIsi] = useState(false); // what newly added items start as
   const [weightBasis, setWeightBasis] = useState<"inhouse" | "is">("inhouse");
   const [rates, setRates] = useState<Record<string, RateForm>>({});
   const [groupPreset, setGroupPreset] = useState<Record<string, string>>({}); // per-grade override of the quote preset
@@ -186,7 +193,7 @@ function NewQuote() {
   const [termSel, setTermSel] = useState<Set<string>>(new Set());
   const [termsSeeded, setTermsSeeded] = useState(false);
   const [extraTerms, setExtraTerms] = useState<string[]>([]);
-  const [termDraft, setTermDraft] = useState("");
+  const [termEdits, setTermEdits] = useState<Record<string, string>>({}); // reworded for this quote
   // Default terms start ticked once the library loads.
   useEffect(() => {
     if (termsQ.data && !termsSeeded) {
@@ -195,8 +202,10 @@ function NewQuote() {
     }
   }, [termsQ.data, termsSeeded]);
   const selectedTerms = [
-    ...(termsQ.data ?? []).filter((t) => termSel.has(t.id)).map((t) => t.text),
-    ...extraTerms,
+    ...(termsQ.data ?? [])
+      .filter((t) => termSel.has(t.id))
+      .map((t) => termEdits[t.id]?.trim() || t.text),
+    ...extraTerms.map((t) => t.trim()).filter(Boolean),
   ];
 
   useEffect(() => {
@@ -249,20 +258,22 @@ function NewQuote() {
   const catalog = prods.data ?? [];
   const brandName = (id?: string | null) => brands.data?.find((b) => b.id === id)?.name ?? "";
   // ₹/kg for a rate group. Lines of another brand than the quote's use that brand's own raw price.
-  const rateOf = (id: string | null, weightKg = 0, bid?: string | null) => {
+  const rateOf = (id: string | null, weightKg = 0, bid?: string | null, ni = nonIsi) => {
     if (!id) return 0;
-    if (!bid || bid === brandId) return formRate(rates[id], nonIsi, id, weightKg);
+    if (!bid || bid === brandId) return formRate(rates[id], ni, id, weightKg);
     const r = rateRow(groupPreset[id] ?? presetId, id);
-    return r ? formRate(toForm(withBrandRaw(r, brandRawFor(id, bid))), nonIsi, id, weightKg) : 0;
+    return r ? formRate(toForm(withBrandRaw(r, brandRawFor(id, bid))), ni, id, weightKg) : 0;
   };
   // Lines priced with a separate non-ISI raw price are labelled so the quote never implies an ISI mark.
-  const isNonIsiLine = (l: Line) => {
-    if (!nonIsi || !l.rateGroupId) return false;
+  const hasNonIsiRate = (l: Line) => {
+    if (!l.rateGroupId) return false;
     const bid = isBranded(l) ? lineBrandId(l) : brandId;
     if (bid === brandId) return (rates[l.rateGroupId]?.rawNonIsi.trim() ?? "") !== "";
     const r = rateRow(groupPreset[l.rateGroupId] ?? presetId, l.rateGroupId);
     return !!r && withBrandRaw(r, brandRawFor(l.rateGroupId, bid)).raw_kg_non_isi != null;
   };
+  // saved lines may no longer have a rate group, so the flag alone labels them
+  const isNonIsiLine = (l: Draft) => l.nonIsi && (!l.rateGroupId || hasNonIsiRate(l));
   // In-house weights (the products' own) are the default; "IS 4984" prices catalog pipes on the standard's weights.
   const lineWeightKg = (l: Draft) => {
     if (weightBasis !== "is" || !l.productId) return l.weightKg;
@@ -287,6 +298,36 @@ function NewQuote() {
     brandId;
   const withQuoteBrand = (l: Line) =>
     isBranded(l) ? `${brandName(lineBrandId(l))} ${stripBrand(l.description)}` : l.description;
+  const isiToggle = (l: Draft) =>
+    (hasNonIsiRate(l) || l.nonIsi) && (
+      <div
+        role="radiogroup"
+        aria-label="ISI marking"
+        className="inline-flex rounded-md bg-secondary p-0.5"
+      >
+        {[false, true].map((v) => (
+          <button
+            key={String(v)}
+            type="button"
+            role="radio"
+            aria-checked={l.nonIsi === v}
+            disabled={!l.rateGroupId}
+            onClick={() =>
+              l.nonIsi !== v && patch(l.key, { nonIsi: v, rateEdited: false, fromSaved: false })
+            }
+            className={`rounded px-2 py-0.5 text-[11px] font-semibold ${
+              l.nonIsi === v
+                ? v
+                  ? "bg-amber-100 text-amber-900 shadow-sm"
+                  : "bg-card text-foreground shadow-sm"
+                : "text-muted-foreground"
+            }`}
+          >
+            {v ? "Non-ISI" : "ISI"}
+          </button>
+        ))}
+      </div>
+    );
   const rank = categoryRank;
   const priced: Draft[] = [...lines]
     .sort((a, b) => rank(a.category) - rank(b.category))
@@ -295,7 +336,7 @@ function NewQuote() {
       const rateKg =
         l.rateEdited || !l.rateGroupId
           ? l.rateKg
-          : rateOf(l.rateGroupId, weightKg, isBranded(l) ? lineBrandId(l) : undefined);
+          : rateOf(l.rateGroupId, weightKg, isBranded(l) ? lineBrandId(l) : undefined, l.nonIsi);
       return {
         ...l,
         description: withQuoteBrand(l),
@@ -355,8 +396,6 @@ function NewQuote() {
     if (!lines.length) return void toast.error("Add at least one item");
     if (priced.some((l) => l.unitPrice <= 0))
       return void toast.error("Some items have no price. Check weight and ₹/kg.");
-    // Open the WhatsApp tab now (inside the click) so popup blockers allow it; fill it once saved.
-    const tab = share ? window.open("", "_blank") : null;
     setSaving(true);
     try {
       const out = priced.map(
@@ -367,10 +406,11 @@ function NewQuote() {
           rateGroupId: _g,
           rollLen: _rl,
           fromSaved: _fs,
+          nonIsi: _ni,
           ...l
         }) => ({
           ...l,
-          description: isNonIsiLine({ ...l, rateGroupId: _g })
+          description: isNonIsiLine({ ...l, rateGroupId: _g, nonIsi: _ni } as Draft)
             ? `${l.description} · Non-ISI`
             : l.description,
         }),
@@ -380,7 +420,7 @@ function NewQuote() {
         customerId: customerId || null,
         presetId: presetId || null,
         profileId: profileId || null,
-        nonIsi,
+        nonIsi: lines.some((l) => l.nonIsi),
         newCustomer: !customerId && nc.name.trim() ? nc : null,
         igst,
         extra: num(extra),
@@ -402,29 +442,15 @@ function NewQuote() {
           data: { ...body, enquiryId: fromEnquiry?.e.id ?? null },
         }));
       }
-      if (tab) {
-        const cust = customers.data?.find((c) => c.id === customerId);
-        tab.location.href = buildWhatsAppUrl({
-          quoteNo,
-          quoteDate: editing.data?.quote.quote_date ?? new Date().toISOString().slice(0, 10),
-          customerName: cust?.name ?? (nc.name.trim() || null),
-          customerPhone: cust?.phone ?? (nc.phone.trim() || null),
-          companyName: [brand.name, brand.tagline, brand.phone].filter(Boolean).join(" · "),
-          lines: out.map((l) => ({ ...l, rateGroupId: null })),
-          totals,
-          notes: [notes, ...selectedTerms].filter(Boolean).join("\n") || null,
-        });
-      }
       qc.invalidateQueries({ queryKey: ["quotes"] });
       qc.invalidateQueries({ queryKey: ["customers"] });
       qc.invalidateQueries({ queryKey: ["enquiries"] });
       navigate({
         to: "/quotes/$id",
         params: { id },
-        ...(pdf ? { search: { print: "1" } } : {}),
+        ...(pdf ? { search: { print: "1" } } : share ? { search: { share: "1" } } : {}),
       });
     } catch (e) {
-      tab?.close();
       toast.error(e instanceof Error ? e.message : "Could not save quote");
       setSaving(false);
     }
@@ -527,7 +553,7 @@ function NewQuote() {
   };
   const addLine = (l: Line, quiet = false, focus = false) => {
     const key = crypto.randomUUID();
-    setLines((x) => [...x, normRoll({ ...l, key, rateEdited: false })]);
+    setLines((x) => [...x, normRoll({ ...l, key, rateEdited: false, nonIsi })]);
     if (focus) setFocusKey(key);
     if (!quiet) toast.success("Added", { duration: 1000 });
   };
@@ -580,7 +606,9 @@ function NewQuote() {
     const step =
       (p.roll_lengths ?? "").split("/").map(Number).find(Boolean) ?? (p.unit === "m" ? 100 : 10);
     const lb = p.brand_id || bid || brandId;
-    const existing = lines.find((l) => l.productId === p.id && lineBrandId(l) === lb);
+    const existing = lines.find(
+      (l) => l.productId === p.id && lineBrandId(l) === lb && l.nonIsi === nonIsi,
+    );
     if (existing) {
       setFocusKey(existing.key);
       return patch(existing.key, { qty: existing.qty + (rollLenOf(existing) || step) });
@@ -743,7 +771,7 @@ function NewQuote() {
     const lb = p.brand_id || bid || brandId;
     const existing = over
       ? undefined
-      : lines.find((l) => l.productId === p.id && lineBrandId(l) === lb);
+      : lines.find((l) => l.productId === p.id && lineBrandId(l) === lb && l.nonIsi === nonIsi);
     if (existing) {
       setFocusKey(existing.key);
       return patch(existing.key, { qty: existing.qty + qty });
@@ -893,7 +921,7 @@ function NewQuote() {
     setBrandId(q.brand_id);
     if (q.preset_id) setPresetId(q.preset_id);
     if (q.profile_id) setProfileId(q.profile_id);
-    setNonIsi(!!q.non_isi);
+    setNonIsi(!!q.non_isi && saved.every((l) => /Non-ISI$/i.test(l.description)));
     setIgst(!!q.igst);
     setExtra(q.extra_charges ? String(q.extra_charges) : "");
     setNotes(q.notes ?? "");
@@ -913,6 +941,7 @@ function NewQuote() {
       saved.map((l) => ({
         ...l,
         description: l.description.replace(/\s*·\s*Non-ISI$/i, ""),
+        nonIsi: /Non-ISI$/i.test(l.description),
         rateGroupId: prods.data.find((p) => p.id === l.productId)?.rate_group_id ?? null,
         key: crypto.randomUUID(),
         rateEdited: true,
@@ -923,8 +952,9 @@ function NewQuote() {
   }, [editing.data, editLoaded, customers.data, brands.data, termsQ.data, prods.data]);
 
   const selectCls =
-    "h-11 w-full rounded-xl border border-input bg-background px-3 text-sm font-medium outline-none focus:border-primary focus:ring-2 focus:ring-primary/20";
+    "h-11 w-full rounded-xl border border-input bg-card px-3 text-sm font-medium outline-none focus:border-primary focus:ring-2 focus:ring-primary/20";
   const ratesSummary = shownGroups
+    .filter((g) => formRate(rates[g.id], nonIsi) > 0)
     .map((g) => `${g.name.replace("HDPE ", "")} ${fmtMoney(formRate(rates[g.id], nonIsi))}`)
     .join(" · ");
 
@@ -950,7 +980,7 @@ function NewQuote() {
     >
       <div className="space-y-4">
         {/* command bar: who, which brand, which price basis — one row on desktop */}
-        <div className="grid gap-2 rounded-2xl border border-border bg-card p-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,2.2fr)_repeat(5,minmax(0,1fr))]">
+        <div className="grid gap-3 rounded-2xl border border-border/70 bg-card p-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,2.2fr)_repeat(5,minmax(0,1fr))]">
           <div className="sm:col-span-2 lg:col-span-1" ref={custBoxRef}>
             <div className="relative">
               <input
@@ -959,7 +989,8 @@ function NewQuote() {
                 role="combobox"
                 aria-expanded={custOpen && filteredCustomers.length > 0}
                 aria-label="Customer"
-                placeholder={`Customer: type name or phone (blank = walk-in)   (${ALT}C)`}
+                placeholder="Customer name or phone"
+                title={`Blank = walk-in (${ALT}C)`}
                 value={custText}
                 onFocus={() => setCustOpen(true)}
                 onChange={(e) => {
@@ -1228,7 +1259,7 @@ function NewQuote() {
           >
             {brands.data?.map((b) => (
               <option key={b.id} value={b.id}>
-                Brand: {b.name}
+                {b.name}
               </option>
             ))}
           </select>
@@ -1243,7 +1274,7 @@ function NewQuote() {
           >
             {pricing.data?.presets.map((p) => (
               <option key={p.id} value={p.id}>
-                Preset: {p.name}
+                {p.name} price
               </option>
             ))}
           </select>
@@ -1253,8 +1284,8 @@ function NewQuote() {
             className={`${selectCls} ${nonIsi ? "border-amber-400 text-amber-800" : ""}`}
             onChange={(e) => setNonIsi(e.target.value === "non")}
           >
-            <option value="isi">ISI marked</option>
-            <option value="non">Non-ISI</option>
+            <option value="isi">New items: ISI</option>
+            <option value="non">New items: Non-ISI</option>
           </select>
           <select
             aria-label="Weights"
@@ -1335,7 +1366,8 @@ function NewQuote() {
                         quickAdd();
                       } else if (e.key === "Escape") setQuick("");
                     }}
-                    placeholder={`Quick add: brand OD PN PE, qty: tarko 63 6 pe63 x2 · 90 8 300m · sprinkler x10   (${MOD}K)`}
+                    placeholder="Quick add, e.g. 63 6 pe63 x2"
+                    title={`Brand OD PN PE, quantity: tarko 63 6 pe63 x2 · 90 8 300m · sprinkler x10 (${MOD}K)`}
                     className={`${inputCls} h-11 text-sm`}
                   />
                   {suggestions.length > 0 && (
@@ -1403,9 +1435,9 @@ function NewQuote() {
                       <div className="min-w-0">
                         <p className="text-[11px] font-semibold uppercase tracking-wide text-primary">
                           {CATEGORY_LABELS[l.category]!} · GST {l.gstRate}%
-                          {isNonIsiLine(l) ? " · Non-ISI" : ""}
                         </p>
                         <p className="font-semibold leading-snug">{l.description}</p>
+                        <div className="mt-1.5">{isiToggle(l)}</div>
                       </div>
                       <div className="flex items-center gap-1">
                         {l.productId && (
@@ -1525,12 +1557,12 @@ function NewQuote() {
                             <p className="text-xs text-muted-foreground">
                               {[
                                 CATEGORY_LABELS[l.category]!,
-                                isNonIsiLine(l) && "Non-ISI",
                                 l.rateEdited && !l.fromSaved && "₹/kg edited",
                               ]
                                 .filter(Boolean)
                                 .join(" · ")}
                             </p>
+                            <div className="mt-1">{isiToggle(l)}</div>
                             {isRollPipe(l) && (
                               <div className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
                                 <span>Roll</span>
@@ -1830,59 +1862,15 @@ function NewQuote() {
               )}
             </Card>
 
-            <Card title={`Terms & conditions · ${selectedTerms.length}`}>
-              <ul className="space-y-1.5">
-                {(termsQ.data ?? []).map((t) => (
-                  <li key={t.id}>
-                    <label className="flex cursor-pointer items-start gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        className="mt-0.5 h-4 w-4 accent-[var(--primary)]"
-                        checked={termSel.has(t.id)}
-                        onChange={() => {
-                          const n = new Set(termSel);
-                          if (n.has(t.id)) n.delete(t.id);
-                          else n.add(t.id);
-                          setTermSel(n);
-                        }}
-                      />
-                      <span>{t.text}</span>
-                    </label>
-                  </li>
-                ))}
-                {extraTerms.map((t, i) => (
-                  <li key={t} className="flex items-start gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked
-                      readOnly
-                      className="mt-0.5 h-4 w-4 accent-[var(--primary)]"
-                    />
-                    <span className="flex-1">
-                      {t} <span className="text-xs text-muted-foreground">(this quote only)</span>
-                    </span>
-                    <button
-                      type="button"
-                      className="text-xs text-muted-foreground hover:text-destructive"
-                      onClick={() => setExtraTerms(extraTerms.filter((_, j) => j !== i))}
-                    >
-                      Remove
-                    </button>
-                  </li>
-                ))}
-              </ul>
-              <input
-                placeholder="Add a term for this quote only, press Enter"
-                value={termDraft}
-                onChange={(e) => setTermDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && termDraft.trim()) {
-                    setExtraTerms([...extraTerms, termDraft.trim()]);
-                    setTermDraft("");
-                  }
-                }}
-                className={`${inputCls} h-10 text-sm`}
-              />
+            <QuoteTerms
+              library={termsQ.data ?? []}
+              selected={termSel}
+              onSelected={setTermSel}
+              edits={termEdits}
+              onEdits={setTermEdits}
+              extra={extraTerms}
+              onExtra={setExtraTerms}
+            >
               <textarea
                 className="w-full rounded-xl border border-input bg-background p-2.5 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
                 rows={2}
@@ -1890,7 +1878,7 @@ function NewQuote() {
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
               />
-            </Card>
+            </QuoteTerms>
 
             <Card title="Tax & charges" className="lg:hidden">
               <label className="flex items-center justify-between">
@@ -1989,7 +1977,7 @@ function NewQuote() {
             prev.map((l) => {
               if (l.productId === id) {
                 const w = Number(saved.weight) || l.weightKg;
-                const r = rateOf(saved.rate_group_id ?? "", w, lineBrandId(l));
+                const r = rateOf(saved.rate_group_id ?? "", w, lineBrandId(l), l.nonIsi);
                 return {
                   ...l,
                   description: saved.name || l.description,

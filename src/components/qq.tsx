@@ -17,19 +17,19 @@ export function Card({
   return (
     <section
       className={cn(
-        "rounded-2xl border border-border bg-card p-4 shadow-[0_1px_0_rgb(0_0_0/0.02)] lg:rounded-xl lg:p-3",
+        "rounded-2xl border border-border/70 bg-card p-5 shadow-[0_1px_2px_rgb(0_0_0/0.03)]",
         className,
       )}
     >
       {(title || aside) && (
-        <div className="mb-3 flex items-center justify-between lg:mb-2">
+        <div className="mb-4 flex items-center justify-between">
           <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             {title}
           </h2>
           {aside}
         </div>
       )}
-      <div className="space-y-3 lg:space-y-2">{children}</div>
+      <div className="space-y-3">{children}</div>
     </section>
   );
 }
