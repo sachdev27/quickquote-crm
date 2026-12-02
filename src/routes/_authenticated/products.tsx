@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Calculator,
@@ -181,6 +182,7 @@ function ProductsAdmin() {
   const [groupForm, setGroupForm] = useState<null | { id: string; name: string }>(null);
   const [prod, setProd] = useState<ProductForm | null>(null);
   const desktop = useIsDesktop();
+  const [toolSlot, setToolSlot] = useState<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const ps = pricing.data?.presets;
@@ -497,20 +499,24 @@ function ProductsAdmin() {
       }
     >
       <div className="mx-auto max-w-4xl space-y-4 lg:max-w-none lg:space-y-2">
-        <Chips<Tab>
-          label="Section"
-          value={tab}
-          onChange={(t) => {
-            setTab(t);
-            setProd(null);
-          }}
-          options={[
-            { value: "pricing", label: "Pricing" },
-            { value: "weights", label: "Weight chart" },
-            { value: "products", label: "Products" },
-            { value: "playground", label: "⚡ Price extractor" },
-          ]}
-        />
+        {/* section tabs; on desktop the product list puts its catalog tools at the right end of this row */}
+        <div className="lg:flex lg:items-center lg:justify-between lg:gap-3">
+          <Chips<Tab>
+            label="Section"
+            value={tab}
+            onChange={(t) => {
+              setTab(t);
+              setProd(null);
+            }}
+            options={[
+              { value: "pricing", label: "Pricing" },
+              { value: "weights", label: "Weight chart" },
+              { value: "products", label: "Products" },
+              { value: "playground", label: "⚡ Price extractor" },
+            ]}
+          />
+          <div ref={setToolSlot} />
+        </div>
 
         {tab === "pricing" && pricing.data && (
           <div className="space-y-4 lg:grid lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] lg:items-start lg:gap-2 lg:space-y-0">
@@ -576,6 +582,7 @@ function ProductsAdmin() {
 
         {tab === "products" && (
           <ProductList
+            toolSlot={desktop ? toolSlot : null}
             selectedId={prod?.id ?? ""}
             pane={
               prod ? (
@@ -2666,7 +2673,9 @@ function ProductList({
   onAdd,
   pane,
   selectedId,
+  toolSlot,
 }: {
+  toolSlot: HTMLElement | null; // desktop: where the catalog / HSN / CSV buttons are shown
   pane?: React.ReactNode; // desktop right-hand preview / editor
   selectedId?: string;
   products: Product[];
@@ -2811,6 +2820,31 @@ function ProductList({
     );
   };
 
+  const tools = (
+    <div className="flex gap-2">
+      <CategoryManager />
+      <BulkHsn products={products} />
+      <Button variant="outline" className="h-10 rounded-xl" onClick={exportCsv} title="Export CSV">
+        <Download className="h-4 w-4 xl:mr-1" /> <span className="hidden xl:inline">Export</span>
+      </Button>
+      <Button
+        variant="outline"
+        className="h-10 rounded-xl"
+        onClick={() => fileRef.current?.click()}
+        title="Import CSV"
+      >
+        <Upload className="h-4 w-4 xl:mr-1" /> <span className="hidden xl:inline">Import</span>
+      </Button>
+      <input
+        ref={fileRef}
+        type="file"
+        accept=".csv,text/csv"
+        className="hidden"
+        onChange={(e) => e.target.files?.[0] && pickCsv(e.target.files[0])}
+      />
+    </div>
+  );
+
   return (
     <div className="space-y-4">
       {/* phone: stacked; desktop: one compact toolbar row (the table already shows every preset) */}
@@ -2879,34 +2913,7 @@ function ProductList({
         <label className="hidden shrink-0 items-center gap-2 text-sm font-medium lg:flex">
           Incl. GST <Switch checked={withGst} onCheckedChange={setWithGst} />
         </label>
-        <div className="flex gap-2 lg:ml-auto">
-          <CategoryManager />
-          <BulkHsn products={products} />
-          <Button
-            variant="outline"
-            className="h-10 rounded-xl"
-            onClick={exportCsv}
-            title="Export CSV"
-          >
-            <Download className="h-4 w-4 xl:mr-1" />{" "}
-            <span className="hidden xl:inline">Export</span>
-          </Button>
-          <Button
-            variant="outline"
-            className="h-10 rounded-xl"
-            onClick={() => fileRef.current?.click()}
-            title="Import CSV"
-          >
-            <Upload className="h-4 w-4 xl:mr-1" /> <span className="hidden xl:inline">Import</span>
-          </Button>
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".csv,text/csv"
-            className="hidden"
-            onChange={(e) => e.target.files?.[0] && pickCsv(e.target.files[0])}
-          />
-        </div>
+        {toolSlot ? createPortal(tools, toolSlot) : tools}
       </div>
 
       <Drawer open={!!pending} onOpenChange={(o) => !o && setPending(null)}>
