@@ -1,5 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { NumberInput } from "@/components/number-input";
+import { LineField, lineInput } from "@/components/line-field";
 import { CategoryChips } from "@/components/category-chips";
 import { QuoteTerms } from "@/components/quote-terms";
 import { fixedPrice, groupIdFor, isPieceGroup, priceMethodOf } from "@/lib/pricing";
@@ -59,7 +60,7 @@ import {
   type Unit,
 } from "@/lib/quote";
 import { recall, remember } from "@/lib/utils";
-import { parseRoll, withRolls } from "@/lib/rolls";
+import { baseDesc, parseRoll, withRolls } from "@/lib/rolls";
 import { useIsDesktop } from "@/hooks/use-mobile";
 import { pipeKgPerM, pnNumber, sdrFor } from "@/lib/weights";
 import { AI_DRAFT_KEY, type AiDraft } from "@/lib/ai/match";
@@ -312,12 +313,14 @@ function NewQuote() {
     brandId;
   const withQuoteBrand = (l: Line) =>
     isBranded(l) ? `${brandName(lineBrandId(l))} ${stripBrand(l.description)}` : l.description;
+  const setMarking = (l: Draft, v: boolean) =>
+    l.nonIsi !== v && patch(l.key, { nonIsi: v, rateEdited: false, fromSaved: false });
   const isiToggle = (l: Draft) =>
     (hasNonIsiRate(l) || l.nonIsi) && (
       <div
         role="radiogroup"
         aria-label="ISI marking"
-        className="inline-flex rounded-md bg-secondary p-0.5"
+        className="inline-flex h-11 items-center rounded-lg bg-secondary p-1 lg:h-9"
       >
         {[false, true].map((v) => (
           <button
@@ -325,11 +328,17 @@ function NewQuote() {
             type="button"
             role="radio"
             aria-checked={l.nonIsi === v}
+            tabIndex={l.nonIsi === v ? 0 : -1}
             disabled={!l.rateGroupId}
-            onClick={() =>
-              l.nonIsi !== v && patch(l.key, { nonIsi: v, rateEdited: false, fromSaved: false })
-            }
-            className={`rounded px-2 py-0.5 text-[11px] font-semibold ${
+            onClick={() => setMarking(l, v)}
+            onKeyDown={(e) => {
+              if (!["ArrowLeft", "ArrowRight", " "].includes(e.key)) return;
+              e.preventDefault();
+              const next = e.key === " " ? !l.nonIsi : e.key === "ArrowRight";
+              setMarking(l, next);
+              (e.currentTarget.parentElement?.children[Number(next)] as HTMLElement)?.focus();
+            }}
+            className={`h-full rounded-md px-3 text-xs font-semibold outline-none focus-visible:ring-2 focus-visible:ring-primary ${
               l.nonIsi === v
                 ? v
                   ? "bg-amber-100 text-amber-900 shadow-sm"
@@ -556,10 +565,12 @@ function NewQuote() {
   }, [focusKey, lines]);
   const lineKeys = (e: React.KeyboardEvent<HTMLElement>) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    const fields = [...e.currentTarget.querySelectorAll<HTMLElement>("input, select")];
+    const marking = '[role=radio][tabindex="0"]';
+    const fields = [...e.currentTarget.querySelectorAll<HTMLElement>(`input, select, ${marking}`)];
     const last = e.target === fields[fields.length - 1];
     if (
-      (e.key === "Enter" && e.target instanceof HTMLInputElement) ||
+      (e.key === "Enter" &&
+        (e.target instanceof HTMLInputElement || (e.target as HTMLElement).matches(marking))) ||
       (e.key === "Tab" && !e.shiftKey && last)
     ) {
       e.preventDefault();
@@ -672,8 +683,6 @@ function NewQuote() {
         ))}
     </select>
   );
-  const rollCell =
-    "h-7 rounded-md border border-input bg-background px-1.5 text-right text-xs tabular-nums outline-none focus:border-primary focus:ring-1 focus:ring-primary/20";
   const weightIn = (l: Draft, cls = inputCls) => (
     <NumberInput
       aria-label={`Weight, kg per ${UNIT_LABELS[l.unit]}`}
@@ -708,8 +717,6 @@ function NewQuote() {
     const len = rollLenOf(l);
     return len > 0 ? +(l.qty / len).toFixed(2) || "" : "";
   };
-  const cell =
-    "h-9 w-full rounded-lg border border-input bg-background px-2 text-right text-sm tabular-nums outline-none focus:border-primary focus:ring-2 focus:ring-primary/20";
 
   // Quick add with live suggestions. Order: brand OD PN PE roll/cut, e.g. "tarko 63 6 pe63 roll x2".
   // Every part is optional and can be partial; "x2" = 2 rolls (or pieces), "300m" = metres.
@@ -990,6 +997,34 @@ function NewQuote() {
       back="/dashboard"
       title={editId ? `Edit ${editing.data?.quote.quote_no ?? "quote"}` : "New quote"}
       wide
+      actions={
+        <div className="hidden items-center gap-4 text-xs text-muted-foreground lg:flex">
+          {(
+            [
+              ["/", "Search items", () => quickRef.current?.focus()],
+              [`${ALT}C`, "Customer", () => custRef.current?.focus()],
+              ["Tab", "Next field", null],
+              ["↵", "Back to search", null],
+              ["← →", "ISI / Non-ISI", null],
+              [`${MOD}↵`, "Save", null],
+            ] as const
+          ).map(([key, what, go]) => (
+            <button
+              key={what}
+              type="button"
+              tabIndex={-1}
+              disabled={!go}
+              onClick={() => go?.()}
+              className="flex items-center gap-1.5 enabled:hover:text-foreground"
+            >
+              <kbd className="min-w-6 rounded-md border border-border bg-card px-1.5 py-0.5 text-center font-sans text-[11px] font-semibold text-foreground shadow-[0_1px_0_var(--border)]">
+                {key}
+              </kbd>
+              {what}
+            </button>
+          ))}
+        </div>
+      }
       bar={
         <div className="flex items-center justify-between gap-2">
           <div>
@@ -1514,265 +1549,143 @@ function NewQuote() {
                   Add
                 </Button>
               </div>
-              {/* phone / tablet cards */}
-              <div className="space-y-3 lg:hidden">
-                {priced.map((l) => (
-                  <div
-                    key={l.key}
-                    data-line={l.key}
-                    onKeyDown={lineKeys}
-                    className="rounded-xl border border-border p-3"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="text-[11px] font-semibold uppercase tracking-wide text-primary">
-                          {CATEGORY_LABELS[l.category]!} · GST {l.gstRate}%
-                        </p>
-                        <p className="font-semibold leading-snug">{l.description}</p>
-                        <div className="mt-1.5">{isiToggle(l)}</div>
-                      </div>
-                      <div className="flex items-center gap-1">
-                        {l.productId && (
-                          <button
-                            type="button"
-                            aria-label="Edit product in catalog"
-                            title="Edit product in catalog"
-                            className="-m-1 p-2 text-muted-foreground hover:text-foreground"
-                            onClick={() => editCatalogProduct(l.productId!)}
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          aria-label="Duplicate item"
-                          title="Duplicate item"
-                          className="-m-1 p-2 text-muted-foreground hover:text-foreground"
-                          onClick={() => duplicateLine(l.key)}
-                        >
-                          <Copy className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          aria-label="Remove item"
-                          className="-m-2 p-2 text-muted-foreground hover:text-destructive"
-                          onClick={() => removeLine(l.key)}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </div>
-                    {isRollPipe(l) && (
-                      <div className="mt-3 grid grid-cols-3 gap-2">
-                        <Field label="Roll length (m)">
-                          <input
-                            aria-label="Roll length (m)"
-                            inputMode="decimal"
-                            placeholder="m"
-                            value={rollLenOf(l) || ""}
-                            onFocus={(e) => e.currentTarget.select()}
-                            onChange={(e) => setRollLen(l, num(e.target.value))}
-                            className={inputCls}
-                          />
-                        </Field>
-                        <Field label="Rolls">
-                          <input
-                            aria-label="Number of rolls"
-                            inputMode="decimal"
-                            value={rollsShown(l)}
-                            onFocus={(e) => e.currentTarget.select()}
-                            onChange={(e) => setRolls(l, num(e.target.value))}
-                            className={inputCls}
-                          />
-                        </Field>
-                        <Field label="Total (m)">{qtyIn(l)}</Field>
-                      </div>
-                    )}
-                    <div className="mt-3 grid grid-cols-3 gap-2">
-                      {!isRollPipe(l) && (
-                        <Field label={`Qty (${UNIT_LABELS[l.unit]})`}>{qtyIn(l)}</Field>
-                      )}
-                      <Field
-                        label={
-                          l.weightKg > 0
-                            ? `₹/kg${l.rateEdited && !l.fromSaved ? " (edited)" : ""}`
-                            : `₹/${UNIT_LABELS[l.unit]}`
-                        }
-                      >
-                        {priceIn(l)}
-                      </Field>
-                      {l.weightKg > 0 && (
-                        <Field label={`kg/${UNIT_LABELS[l.unit]}`}>{weightIn(l)}</Field>
-                      )}
-                      <Field label="GST">{gstIn(l)}</Field>
-                    </div>
-                    <div className="mt-2 flex items-baseline justify-between text-sm tabular-nums">
-                      <span className="text-muted-foreground">
-                        {l.weightKg > 0
-                          ? `${fmtNum(l.weightKg, 3)} kg/${UNIT_LABELS[l.unit]} → ${fmtMoney(l.unitPrice)}/${UNIT_LABELS[l.unit]} · ${fmtNum(lineWeight(l))} kg`
-                          : `${fmtMoney(l.unitPrice)}/${UNIT_LABELS[l.unit]}`}
-                      </span>
-                      <span className="font-semibold">{fmtMoney(lineGross(l))}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {/* desktop spreadsheet */}
-              <div className="hidden lg:block">
-                {lines.length === 0 ? (
-                  <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
-                    Click a price in the catalog on the left to add it. Click again to add another
-                    roll.
-                  </p>
-                ) : (
-                  <table className="w-full tabular-nums">
-                    <thead>
-                      <tr className="border-b border-border text-left text-[11px] uppercase tracking-wider text-muted-foreground/80">
-                        <th className="py-2 pr-2 font-semibold">Item</th>
-                        <th className="w-24 px-1 text-right font-semibold">Qty</th>
-                        <th className="w-28 px-1 text-right font-semibold">Weight</th>
-                        <th className="w-24 px-1 text-right font-semibold">₹/kg</th>
-                        <th className="w-28 px-1 text-right font-semibold">Price</th>
-                        <th className="w-20 px-1 text-right font-semibold">GST</th>
-                        <th className="w-28 px-1 text-right font-semibold">Amount</th>
-                        <th className="w-8" />
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {priced.map((l) => (
-                        <tr
-                          key={l.key}
-                          data-line={l.key}
-                          onKeyDown={lineKeys}
-                          className="border-b border-border/60 align-middle"
-                        >
-                          <td className="py-1.5 pr-2">
-                            <p className="text-[15px] font-semibold leading-snug text-foreground">
-                              {l.description}
-                            </p>
-                            <p className="text-xs text-muted-foreground">
-                              {[
-                                CATEGORY_LABELS[l.category]!,
-                                l.rateEdited && !l.fromSaved && "₹/kg edited",
-                              ]
-                                .filter(Boolean)
-                                .join(" · ")}
-                            </p>
-                            <div className="mt-1">{isiToggle(l)}</div>
-                            {isRollPipe(l) && (
-                              <div className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
-                                <span>Roll</span>
-                                <input
-                                  aria-label="Roll length (m)"
-                                  inputMode="decimal"
-                                  placeholder="m"
-                                  value={rollLenOf(l) || ""}
-                                  onFocus={(e) => e.currentTarget.select()}
-                                  onChange={(e) => setRollLen(l, num(e.target.value))}
-                                  className={`${rollCell} w-14`}
-                                />
-                                <span>m ×</span>
-                                <input
-                                  aria-label="Number of rolls"
-                                  inputMode="decimal"
-                                  value={rollsShown(l)}
-                                  onFocus={(e) => e.currentTarget.select()}
-                                  onChange={(e) => setRolls(l, num(e.target.value))}
-                                  className={`${rollCell} w-12`}
-                                />
-                                <span>rolls</span>
-                              </div>
-                            )}
-                          </td>
-                          <td className="px-1">
-                            <div className="flex items-center gap-1">
-                              {qtyIn(l, cell)}
-                              <span className="w-7 text-xs text-muted-foreground">
-                                {UNIT_LABELS[l.unit]}
-                              </span>
-                            </div>
-                          </td>
-                          <td className="px-1 text-right">
-                            {l.weightKg > 0 ? (
-                              <>
-                                <div className="flex items-center justify-end gap-1">
-                                  {weightIn(l, `${cell} w-16`)}
-                                  <span className="w-9 text-left text-xs text-muted-foreground">
-                                    kg/{UNIT_LABELS[l.unit]}
-                                  </span>
-                                </div>
-                                <p className="mt-0.5 pr-10 text-xs text-muted-foreground">
-                                  {fmtNum(lineWeight(l))} kg
-                                </p>
-                              </>
-                            ) : (
-                              <span className="text-sm text-muted-foreground">—</span>
-                            )}
-                          </td>
-                          <td className="px-1">
-                            {l.weightKg > 0 ? (
-                              priceIn(l, cell)
-                            ) : (
-                              <span className="block text-right text-sm text-muted-foreground">
-                                —
-                              </span>
-                            )}
-                          </td>
-                          <td className="px-1">
-                            <div className="flex items-center justify-end gap-1 text-sm">
-                              {l.weightKg > 0 ? (
-                                <span className="font-medium">₹{fmtNum(l.unitPrice)}</span>
-                              ) : (
-                                priceIn(l, cell)
-                              )}
-                              <span className="text-xs text-muted-foreground">
-                                /{UNIT_LABELS[l.unit]}
-                              </span>
-                            </div>
-                          </td>
-                          <td className="px-1">{gstIn(l, cell)}</td>
-                          <td className="px-1 text-right text-sm font-semibold">
+              {/* one card per line: what it is and what it comes to, then its editable values */}
+              {lines.length === 0 ? (
+                <p className="hidden rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground lg:block">
+                  Click a price in the catalog on the left to add it. Click again to add another
+                  roll.
+                </p>
+              ) : (
+                <ol className="divide-y divide-border">
+                  {priced.map((l, i) => (
+                    <li
+                      key={l.key}
+                      data-line={l.key}
+                      onKeyDown={lineKeys}
+                      className="py-4 first:pt-1"
+                    >
+                      <div className="flex items-start gap-3">
+                        <span className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-secondary text-xs font-semibold tabular-nums">
+                          {i + 1}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[15px] font-semibold leading-snug text-foreground">
+                            {baseDesc(l.description)}
+                          </p>
+                          <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
+                            {[
+                              CATEGORY_LABELS[l.category]!,
+                              `${fmtMoney(l.unitPrice)}/${UNIT_LABELS[l.unit]}`,
+                              l.weightKg > 0 && `${fmtNum(lineWeight(l))} kg`,
+                              l.rateEdited && !l.fromSaved && "₹/kg edited",
+                            ]
+                              .filter(Boolean)
+                              .join("  ·  ")}
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 flex-col items-end gap-1">
+                          <span className="text-lg font-semibold tabular-nums leading-tight">
                             {fmtMoney(lineGross(l))}
-                          </td>
-                          <td className="pl-1 text-right">
-                            <div className="flex items-center justify-end gap-1">
-                              {l.productId && (
-                                <button
-                                  type="button"
-                                  aria-label="Edit product in catalog"
-                                  title="Edit product in catalog"
-                                  className="rounded-md p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground"
-                                  onClick={() => editCatalogProduct(l.productId!)}
-                                >
-                                  <Pencil className="h-4 w-4" />
-                                </button>
-                              )}
+                          </span>
+                          <div className="-mr-1.5 flex">
+                            {l.productId && (
                               <button
                                 type="button"
-                                aria-label="Duplicate item"
-                                title="Duplicate item"
+                                aria-label="Edit product in catalog"
+                                title="Edit product in catalog"
                                 className="rounded-md p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground"
-                                onClick={() => duplicateLine(l.key)}
+                                onClick={() => editCatalogProduct(l.productId!)}
                               >
-                                <Copy className="h-4 w-4" />
+                                <Pencil className="h-4 w-4" />
                               </button>
-                              <button
-                                type="button"
-                                aria-label="Remove item"
-                                className="rounded-md p-1.5 text-muted-foreground hover:bg-secondary hover:text-destructive"
-                                onClick={() => removeLine(l.key)}
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </div>
+                            )}
+                            <button
+                              type="button"
+                              aria-label="Duplicate item"
+                              title="Duplicate item"
+                              className="rounded-md p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground"
+                              onClick={() => duplicateLine(l.key)}
+                            >
+                              <Copy className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label="Remove item"
+                              title="Remove item"
+                              className="rounded-md p-1.5 text-muted-foreground hover:bg-secondary hover:text-destructive"
+                              onClick={() => removeLine(l.key)}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="mt-3 grid grid-cols-3 items-end gap-2 lg:ml-9 lg:flex lg:flex-wrap lg:gap-3">
+                        {isRollPipe(l) && (
+                          <>
+                            <LineField label="Roll length" unit="m" className="lg:w-24">
+                              <input
+                                aria-label="Roll length (m)"
+                                inputMode="decimal"
+                                value={rollLenOf(l) || ""}
+                                onFocus={(e) => e.currentTarget.select()}
+                                onChange={(e) => setRollLen(l, num(e.target.value))}
+                                className={lineInput}
+                              />
+                            </LineField>
+                            <LineField label="Rolls" className="lg:w-16">
+                              <input
+                                aria-label="Number of rolls"
+                                inputMode="decimal"
+                                value={rollsShown(l)}
+                                onFocus={(e) => e.currentTarget.select()}
+                                onChange={(e) => setRolls(l, num(e.target.value))}
+                                className={lineInput}
+                              />
+                            </LineField>
+                          </>
+                        )}
+                        <LineField label="Quantity" unit={UNIT_LABELS[l.unit]} className="lg:w-28">
+                          {qtyIn(l, lineInput)}
+                        </LineField>
+                        {l.weightKg > 0 ? (
+                          <>
+                            <LineField
+                              label="Weight"
+                              unit={`kg/${UNIT_LABELS[l.unit]}`}
+                              className="lg:w-28"
+                            >
+                              {weightIn(l, lineInput)}
+                            </LineField>
+                            <LineField label="Rate" unit="₹/kg" className="lg:w-28">
+                              {priceIn(l, lineInput)}
+                            </LineField>
+                          </>
+                        ) : (
+                          <LineField
+                            label="Price"
+                            unit={`₹/${UNIT_LABELS[l.unit]}`}
+                            className="lg:w-32"
+                          >
+                            {priceIn(l, lineInput)}
+                          </LineField>
+                        )}
+                        <LineField label="GST" className="lg:w-20">
+                          {gstIn(l, lineInput)}
+                        </LineField>
+                        {isiToggle(l) && (
+                          <div className="col-span-2">
+                            <span className="mb-1 block text-[11px] font-medium text-muted-foreground">
+                              Marking
+                            </span>
+                            {isiToggle(l)}
+                          </div>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              )}
 
               {desktop && (
                 <AddItemSheet

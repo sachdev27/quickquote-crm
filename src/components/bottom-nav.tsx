@@ -183,7 +183,11 @@ export function PageShell({
                 New quote
               </Link>
             </nav>
-            {actions && <div className="flex items-center gap-2 md:hidden lg:flex">{actions}</div>}
+            {actions && (
+              <div className={cn("flex items-center gap-2 md:hidden lg:flex", fill && "lg:flex-1")}>
+                {actions}
+              </div>
+            )}
           </div>
         </header>
         <main
